@@ -1,0 +1,53 @@
+module alu32 (
+    input  wire signed [31:0] input1,
+    input  wire signed [31:0] input2,
+    input  wire        [ 4:0] shamt,
+    input  wire        [ 1:0] func_class,
+    input  wire               add_bar_sub,
+    input  wire        [ 2:0] logic_func,
+    input  wire               shift_src,
+    input  wire        [ 1:0] shift_func,
+    output reg signed  [31:0] result
+);
+  wire signed [31:0] padder_result;
+  padder32 p (
+      .imm   (input2[15:0]),
+      .result(padder_result)
+  );
+
+  wire signed [31:0] shifter_result;
+  shifter32 s (
+      .input1    (input1),
+      .input2    (input2[4:0]),
+      .shamt     (shamt),
+      .shift_src (shift_src),
+      .shift_func(shift_func),
+      .result    (shifter_result)
+  );
+
+  wire signed [31:0] adder_result;
+  adder32 a (
+      .input1     (input1),
+      .input2     (input2),
+      .add_bar_sub(add_bar_sub),
+      .result     (adder_result)
+  );
+
+  wire signed [31:0] logic_result;
+  logic_unit32 lu (
+      .input1    (input1),
+      .input2    (input2),
+      .logic_func(logic_func),
+      .result    (logic_result)
+  );
+
+  always @(*) begin
+    case (func_class)
+      2'b00:   result = padder_result;
+      2'b01:   result = shifter_result;
+      2'b10:   result = adder_result;
+      2'b11:   result = logic_result;
+      default: result = 32'sb0;
+    endcase
+  end
+endmodule
