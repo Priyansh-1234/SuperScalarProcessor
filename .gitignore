@@ -19,3 +19,8 @@ vivado*.backup.jou
 *.bit
 *.bin
 *.dcp
+
+ip/**
+!ip/**/
+!ip/**/*.xci
+!ip/**/*.coe
