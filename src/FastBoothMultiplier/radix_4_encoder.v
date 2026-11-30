@@ -1,3 +1,14 @@
+// Radix 4 encoder for fast booth multiplier
+// Generates the signals for generating partial products
+//
+// @params:
+//      * q2      : second bit of the multiplier for this index
+//      * q1      : first bit of the multiplier for this index
+//      * q0      : zeroth bit of the multiplier for this index
+//      * zero    : whether to zero out the partial product
+//      * negate  : whether to negate the partial product
+//      * double  : whether to double the partial product
+
 module radix_4_encoder (
     input  wire q2,
     input  wire q1,

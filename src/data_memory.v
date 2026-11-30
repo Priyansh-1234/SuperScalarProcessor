@@ -1,3 +1,35 @@
+// Module for data memory
+// Uses the block memory with true dual port RAM
+// Port A:
+//      Width: 128 bits for vector reads / writes
+//      Depth: 16384
+// Port B:
+//      Width: 32 bits for word and byte reads / writes
+//      Depth: 65536
+//
+//  The bytes are stored in little endian format inside a word
+//  so for word 0: it is stored as byte 0 byte 1 byte 2 byte 3
+//
+//  For writing a reading bytes, we must properly mask the other bytes
+//  so they are not overwritten or don't get read.
+//
+// @params:
+//      * clk             : clk at which data is fetched
+//      * rst             : reset pins for the outputs
+//      * data_ram_en     : enable for the ram
+//      * store_bar_load  : whether the instruction is load or store
+//                        - 0: store
+//                        - 1: load
+//      * data_addr       : address of the data to be fetched
+//      * vector_input    : vector value to be stored
+//      * scalar_input    : word / byte value to be stored
+//      * load_store_type :
+//                        - 00: byte
+//                        - 01: word
+//                        - 10: vector
+//      * vector_result   : vector value fetched from RAM
+//      * scalar_result   : scalar value fetched from RAM
+
 module data_memory (
     input  wire         clk,
     input  wire         rst,
@@ -80,5 +112,4 @@ module data_memory (
       endcase
     end
   end
-
 endmodule

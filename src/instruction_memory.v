@@ -1,3 +1,20 @@
+// Module for Instruction Memory
+// Uses the block memory with single port ROM
+//
+// @params:
+//      * clk       : clk at which instructions are fetched
+//      * rst       : reset for the instruction register
+//      * fetch     : whether to fetch the instruction
+//      * inst_addr : address from where instruction is to be fetched
+//      * opcode    : opcode of the instruction fetched
+//      * rs_addr   : rs address field of the instruction for I / R type
+//      * rt_addr   : rt address field of the instruction for I / R type
+//      * rd_addr   : rd address field of the instruction for R type
+//      * shamt     : shamt field of the instruction for R type
+//      * funct     : funct field of the instruction for R type
+//      * imm       : immediate value in the instruction for I type
+//      * jta       : jump target address value in the instruction for J type
+
 module instruction_memory (
     input  wire        clk,
     input  wire        rst,
