@@ -30,6 +30,7 @@ module next_addr (
     input  wire [ 1:0] branch_type,
     input  wire [ 1:0] pc_src,
     input  wire [31:0] curr_pc,
+    output reg  [31:0] incr_pc,
     output reg  [31:0] next_pc
 );
   wire [29:0] pc_plus_4 = curr_pc[31:2] + 1;
@@ -56,4 +57,6 @@ module next_addr (
       default: next_pc <= 32'd0;
     endcase
   end
+
+  assign incr_pc = {pc_plus_4, 2'b00};
 endmodule

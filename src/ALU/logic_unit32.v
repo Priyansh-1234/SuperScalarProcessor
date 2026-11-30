@@ -11,10 +11,10 @@
 //    * result      : result of the logic unit
 
 module logic_unit32 (
-    input  wire        [31:0] input1,
-    input  wire        [31:0] input2,
-    input  wire        [ 2:0] logic_func,
-    output wire signed [31:0] result
+    input  wire       [31:0] input1,
+    input  wire       [31:0] input2,
+    input  wire       [ 2:0] logic_func,
+    output reg signed [31:0] result
 );
   always @(*) begin
     case (logic_func)

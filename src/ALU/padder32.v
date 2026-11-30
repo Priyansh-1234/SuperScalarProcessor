@@ -7,5 +7,5 @@ module padder32 (
     input  wire signed [15:0] imm,
     output wire signed [31:0] result
 );
-  assign result = {{16{imm[15]}}, imm[15:0]};
+  assign result = {imm, 16'd0};
 endmodule

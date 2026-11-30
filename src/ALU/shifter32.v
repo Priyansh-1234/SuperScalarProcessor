@@ -17,7 +17,7 @@ module shifter32 (
     input  wire        [ 4:0] shamt,
     input  wire               shift_src,
     input  wire        [ 1:0] shift_func,
-    output wire signed [31:0] result
+    output reg signed  [31:0] result
 );
   wire signed [31:0] shift_amt = (shift_src == 1'b0) ? shamt : input2;
   always @(*) begin
