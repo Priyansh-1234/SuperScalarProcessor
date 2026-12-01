@@ -177,8 +177,8 @@ module fast_booth_datapath (
       .Sum (sum1[0])
   );
   carry_save_adder64 csa11 (
-      .A   (sum0[2]),
-      .B   (carry0[1] << 1),
+      .A   (carry0[1] << 1),
+      .B   (sum0[2]),
       .C   (carry0[2] << 1),
       .Cout(carry1[1]),
       .Sum (sum1[1])
@@ -186,7 +186,7 @@ module fast_booth_datapath (
   carry_save_adder64 csa12 (
       .A   (sum0[3]),
       .B   (carry0[3] << 1),
-      .C   (sum0[4] << 1),
+      .C   (sum0[4]),
       .Cout(carry1[2]),
       .Sum (sum1[2])
   );
@@ -200,8 +200,8 @@ module fast_booth_datapath (
       .Sum (sum2[0])
   );
   carry_save_adder64 csa21 (
-      .A   (sum1[2]),
-      .B   (carry1[1] << 1),
+      .A   (carry1[1] << 1),
+      .B   (sum1[2]),
       .C   (carry1[2] << 1),
       .Cout(carry2[1]),
       .Sum (sum2[1])
@@ -241,7 +241,7 @@ module fast_booth_datapath (
 
   // Sixth level of carry save adders
   carry_save_adder64 csa50 (
-      .A   (sum4[1]),
+      .A   (sum4),
       .B   (carry4 << 1),
       .C   (carry3[1] << 1),
       .Cout(carry5),
@@ -257,11 +257,9 @@ module fast_booth_datapath (
 
   always @(posedge clk or posedge rst) begin
     if (rst) begin
-      lo <= 32'd0;
-      hi <= 32'd0;
+      {hi, lo} <= 64'd0;
     end else if (load_product) begin
-      lo <= result[31:0];
-      hi <= result[63:32];
+      {hi, lo} <= result;
     end
   end
 endmodule

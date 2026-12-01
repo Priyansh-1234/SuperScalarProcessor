@@ -38,7 +38,7 @@ module fast_booth_multiplier32 (
       .clk         (clk),
       .rst         (rst),
       .load_inputs (load_inputs),
-      .load_output (load_product),
+      .load_product(load_product),
       .multiplicand(multiplicand),
       .multiplier  (multiplier),
       .lo          (lo),

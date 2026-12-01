@@ -20,6 +20,7 @@ module partial_product_generator (
     output reg signed  [63:0] result
 );
   wire [63:0] sign_extended = {{32{multiplicand[31]}}, multiplicand[31:0]};
+  wire [ 4:0] shift_amt = {index, 1'b0};
 
   always @(*) begin
     if (zero) begin
@@ -28,11 +29,11 @@ module partial_product_generator (
       case ({
         double, negate
       })
-        2'b00:   result <= sign_extended << (index << 1);
-        2'b01:   result <= (~sign_extended) << (index << 1);
-        2'b10:   result <= (sign_extended << 1) << (index << 1);
-        2'b11:   result <= (~(sign_extended << 1)) << (index << 1);
-        default: result <= 64'd0;
+        2'b00:   result = sign_extended << shift_amt;
+        2'b01:   result = (~sign_extended) << shift_amt;
+        2'b10:   result = (sign_extended << 1) << shift_amt;
+        2'b11:   result = (~(sign_extended << 1)) << shift_amt;
+        default: result = 64'd0;
       endcase
     end
   end

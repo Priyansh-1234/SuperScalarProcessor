@@ -28,7 +28,7 @@ module subalu (
     input  wire signed [31:0] imm_data,
     input  wire signed [31:0] input1,
     input  wire signed [31:0] input2,
-    output wire signed [31:0] result
+    output reg signed  [31:0] result
 );
   wire signed [31:0] adder_result;
   adder32 a (

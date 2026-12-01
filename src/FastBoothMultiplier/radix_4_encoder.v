@@ -18,6 +18,9 @@ module radix_4_encoder (
     output reg  double
 );
   always @(*) begin
+    zero   = 1'b0;
+    double = 1'b0;
+    negate = 1'b0;
     case ({
       q2, q1, q0
     })
@@ -39,11 +42,6 @@ module radix_4_encoder (
       end
       3'b111: begin  // booth encoding (0, 0)  -> (., 0)
         zero = 1'b1;
-      end
-      default: begin  // Rest of the {q2, q1, q0} have all three as 0
-        zero   = 1'b0;
-        negate = 1'b0;
-        double = 1'b0;
       end
     endcase
   end

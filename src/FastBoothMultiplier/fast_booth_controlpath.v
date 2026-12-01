@@ -27,10 +27,10 @@ module fast_booth_controlpath (
     input  wire clk,
     input  wire rst,
     input  wire start,
-    output wire load_inputs,
-    output wire load_product,
-    output wire busy,
-    output wire done
+    output reg  load_inputs,
+    output reg  load_product,
+    output reg  busy,
+    output reg  done
 );
   localparam S_IDLE = 2'b00;
   localparam S_COMPUTE = 2'b01;
@@ -80,17 +80,17 @@ module fast_booth_controlpath (
     case (curr_state)
       S_IDLE: begin
         if (start) begin
-          next_state <= S_COMPUTE;
+          next_state = S_COMPUTE;
         end
       end
       S_COMPUTE: begin
-        next_state <= S_DONE;
+        next_state = S_DONE;
       end
       S_DONE: begin
         if (start) begin
-          next_state <= S_COMPUTE;
+          next_state = S_COMPUTE;
         end else begin
-          next_state <= S_IDLE;
+          next_state = S_IDLE;
         end
       end
     endcase
