@@ -30,7 +30,7 @@ module instruction_memory (
     output wire [23:0] jta
 );
   wire [31:0] instruction_wire;
-  reg  [31:0] instruction_register;
+  (* max_fanout = 32 *)reg  [31:0] instruction_register;
 
   instruction_rom rom (
       .clka (~clk),
@@ -42,7 +42,7 @@ module instruction_memory (
   always @(posedge clk or posedge rst) begin
     if (rst) begin
       instruction_register <= 32'hC0000000;  // NOP
-    end else begin
+    end else if (fetch) begin
       instruction_register <= instruction_wire;
     end
   end

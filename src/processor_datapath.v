@@ -1,10 +1,52 @@
+// Datapath for the RISC / SIMD multi-cycle processor
+// Connects the PC unit, instruction ROM, scalar (16x32) and vector (4x128)
+// register files, next-address logic, 32-bit ALU, 128-bit SIMD ALU, 32-bit
+// and 128-bit fast Booth multipliers, and dual-port data memory.
+//
+// @params:
+//      * clk             : system clock
+//      * rst             : asynchronous active-high reset
+//      * pc_en           : enable PC update
+//      * fetch           : enable instruction ROM fetch and IR latch
+//      * mac             : select rd/vd on register1 port for MAC accumulation
+//      * rf_write_src    : destination register selector (00: rd, 01: rt, 10: r15, 11: rs)
+//      * write32_en      : write enable for 16x32 scalar register file
+//      * write128_en     : write enable for 4x128 vector register file
+//      * branch          : enable conditional branch target selection
+//      * br_type         : branch condition code (00: Z, 01: ~Z, 10: ~Z&~N, 11: Z|N)
+//      * pc_src          : next PC mux select (00: branch/seq, 01: JTA, 10: rs)
+//      * mul32_start     : start pulse for 32-bit multiplier
+//      * mul128_start    : start pulse for 4x32-bit vector multiplier
+//      * alu32_src       : ALU32 input2 select (000: rt, 001: se_imm, 010: mul32, 011: incr, 100: ze_imm)
+//      * arithmetic      : update zero and sign flags from ALU32 result
+//      * func_class      : ALU32 / ALU128 operation class
+//      * add_bar_sub     : 0 for add, 1 for subtract
+//      * logic_func      : bitwise logic operation select
+//      * shift_src       : 0 for shamt field, 1 for rt[4:0]
+//      * shift_func      : shift operation select
+//      * reduction       : enable vector-to-scalar reduction in ALU128
+//      * splat_src       : 0 for imm_data, 1 for rs_data in ALU128 splat
+//      * alu128_src      : ALU128 input2 select (0: vt, 1: mul128)
+//      * data_ram_en     : enable data memory access
+//      * store_bar_load  : 0 for store, 1 for load
+//      * load_store_type : access width (00: byte, 01: word, 10: vector)
+//      * write_back_src  : writeback data source selector
+//      * mul32_busy      : 32-bit multiplier busy flag
+//      * mul32_done      : 32-bit multiplier done flag
+//      * mul128_busy     : 128-bit multiplier busy flag
+//      * mul128_done     : 128-bit multiplier done flag
+//      * zero            : latched ALU zero flag
+//      * sign            : latched ALU sign flag
+//      * opcode          : instruction opcode [31:24]
+//      * funct           : R-type funct [6:0]
+
 module processor_datapath (
     input  wire       clk,
     input  wire       rst,
     input  wire       pc_en,
     input  wire       fetch,
     input  wire       mac,
-    input  wire [1:0] rf_src,
+    input  wire [1:0] rf_write_src,
     input  wire       write32_en,
     input  wire       write128_en,
     input  wire       branch,
@@ -12,24 +54,28 @@ module processor_datapath (
     input  wire [1:0] pc_src,
     input  wire       mul32_start,
     input  wire       mul128_start,
-    input  wire [1:0] alu32_src,
+    input  wire [2:0] alu32_src,
     input  wire       arithmetic,
     input  wire [1:0] func_class,
     input  wire       add_bar_sub,
     input  wire [2:0] logic_func,
     input  wire       shift_src,
     input  wire [1:0] shift_func,
+    input  wire       reduction,
+    input  wire       splat_src,
     input  wire       alu128_src,
     input  wire       data_ram_en,
     input  wire       store_bar_load,
-    input  wire       load_store_type,
+    input  wire [1:0] load_store_type,
     input  wire [2:0] write_back_src,
     output wire       mul32_busy,
     output wire       mul32_done,
     output wire       mul128_busy,
     output wire       mul128_done,
     output wire       zero,
-    output wire       sign
+    output wire       sign,
+    output wire [7:0] opcode,
+    output wire [6:0] funct
 );
 
   wire [31:0] next_pc;
@@ -43,12 +89,10 @@ module processor_datapath (
   );
 
 
-  wire [ 7:0] opcode;
   wire [ 3:0] rs_addr;
   wire [ 3:0] rt_addr;
   wire [ 3:0] rd_addr;
   wire [ 4:0] shamt;
-  wire [ 6:0] funct;
   wire [15:0] imm;
   wire [23:0] jta;
 
@@ -56,7 +100,7 @@ module processor_datapath (
       .clk      (clk),
       .rst      (rst),
       .fetch    (fetch),
-      .inst_addr(curr_pc[11:0]),
+      .inst_addr(curr_pc[13:2]),
       .opcode   (opcode),
       .rs_addr  (rs_addr),
       .rt_addr  (rt_addr),
@@ -68,17 +112,17 @@ module processor_datapath (
   );
 
 
-  wire [ 3:0] write_addr;
-  wire [31:0] write32_data;
+  reg  [ 3:0] write_addr;
+  reg  [31:0] write32_data;
   wire [31:0] reg32_data1;
   wire [31:0] reg32_data2;
 
   always @(*) begin
-    case (rf_src)
+    case (rf_write_src)
       2'b00: write_addr = rd_addr;  // R type
       2'b01: write_addr = rt_addr;  // I type
-      2'b10: write_addr = 4'd15;  // jr
-      2'b11: write_addr = rs_addr;  // increment load and store
+      2'b10: write_addr = 4'd15;    // jal ($ra)
+      2'b11: write_addr = rs_addr;  // increment load/store and decj
     endcase
   end
 
@@ -98,7 +142,7 @@ module processor_datapath (
 
   wire [127:0] reg128_data1;
   wire [127:0] reg128_data2;
-  wire [127:0] write_data128;
+  reg  [127:0] write_data128;
   register_file4x128 rf128 (
       .clk       (clk),
       .rst       (rst),
@@ -115,20 +159,21 @@ module processor_datapath (
 
   wire [31:0] incr_pc;
   next_addr na (
-      .branch     (branch),
-      .zero_flag  (zero),
-      .sign_flag  (sign),
-      .imm        (imm),
-      .jta        (jta),
-      .rs_data    (reg32_data1),
-      .branch_type(br_type),
-      .pc_src     (pc_src),
-      .curr_pc    (curr_pc),
-      .incr_pc    (incr_pc),
-      .next_pc    (next_pc)
+      .branch   (branch),
+      .zero_flag(zero),
+      .sign_flag(sign),
+      .imm      (imm),
+      .jta      (jta),
+      .rs_data  (reg32_data1),
+      .br_type  (br_type),
+      .pc_src   (pc_src),
+      .curr_pc  (curr_pc),
+      .incr_pc  (incr_pc),
+      .next_pc  (next_pc)
   );
 
   wire [31:0] se_imm;
+  wire [31:0] ze_imm = {16'd0, imm};
   sign_extender se (
       .imm   (imm),
       .result(se_imm)
@@ -162,9 +207,9 @@ module processor_datapath (
       .done        (mul128_done)
   );
 
-  wire [31:0] alu32_input2;
+  reg  [31:0] alu32_input2;
 
-  wire [31:0] incr_value;
+  reg  [31:0] incr_value;
   always @(*) begin
     case (load_store_type)
       2'b00:   incr_value = 32'd1;
@@ -176,10 +221,11 @@ module processor_datapath (
 
   always @(*) begin
     case (alu32_src)
-      2'b00:   alu32_input2 = reg32_data2;
-      2'b01:   alu32_input2 = se_imm;
-      2'b10:   alu32_input2 = mul32_result;
-      2'b11:   alu32_input2 = incr_value;
+      3'b000:  alu32_input2 = reg32_data2;
+      3'b001:  alu32_input2 = se_imm;
+      3'b010:  alu32_input2 = mul32_result;
+      3'b011:  alu32_input2 = incr_value;
+      3'b100:  alu32_input2 = ze_imm;
       default: alu32_input2 = 32'd0;
     endcase
   end
@@ -202,7 +248,7 @@ module processor_datapath (
       .sign       (sign)
   );
 
-  wire [127:0] alu128_input2;
+  reg  [127:0] alu128_input2;
   always @(*) begin
     case (alu128_src)
       1'b0:    alu128_input2 = reg128_data2;
@@ -246,21 +292,21 @@ module processor_datapath (
   always @(*) begin
     case (write_back_src)
       3'b000:  write32_data = mul32_result;
-      3'b001:  write32_data = reg32_data1;
       3'b010:  write32_data = alu32_result;
       3'b011:  write32_data = scalar_result;
       3'b100:  write32_data = incr_pc;
       3'b101:  write32_data = alu128_reduction_result;
+      3'b110:  write32_data = reg32_data1;
       default: write32_data = 32'd0;
     endcase
   end
 
   always @(*) begin
     case (write_back_src[1:0])
-      2'b00:   write128_data = mul128_result;
-      2'b10:   write128_data = alu128_result;
-      2'b11:   write128_data = vector_result;
-      default: write128_data = 128'd0;
+      2'b00:   write_data128 = mul128_result;
+      2'b01:   write_data128 = alu128_result;
+      2'b11:   write_data128 = vector_result;
+      default: write_data128 = 128'd0;
     endcase
   end
 endmodule

@@ -30,7 +30,7 @@ module register_file16x32 (
     output wire [31:0] register1,
     output wire [31:0] register2
 );
-  wire [31:0] registers[15:0];
+  reg [31:0] registers[15:0];
   integer index;
 
   wire [3:0] r_addr = (mac == 1'b1) ? rd_addr : rs_addr;

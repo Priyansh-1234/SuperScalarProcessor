@@ -14,8 +14,8 @@
 //  so they are not overwritten or don't get read.
 //
 // @params:
-//      * clk             : clk at which data is fetched
-//      * rst             : reset pins for the outputs
+//      * clk             : clk at which data is accessed
+//      * rst             : reset pins for the load control registers
 //      * data_ram_en     : enable for the ram
 //      * store_bar_load  : whether the instruction is load or store
 //                        - 0: store
@@ -27,8 +27,8 @@
 //                        - 00: byte
 //                        - 01: word
 //                        - 10: vector
-//      * vector_result   : vector value fetched from RAM
-//      * scalar_result   : scalar value fetched from RAM
+//      * vector_result   : vector value fetched from RAM (valid 1 cycle after read enable)
+//      * scalar_result   : scalar value fetched from RAM (valid 1 cycle after read enable)
 
 module data_memory (
     input  wire         clk,
@@ -48,7 +48,10 @@ module data_memory (
   reg  [ 3:0] web;
   wire [13:0] addra = data_addr[17:4];
   wire [15:0] addrb = data_addr[17:2];
-  reg  [31:0] alinged_scalar_input;
+  reg  [31:0] aligned_scalar_input;
+
+  wire        ena = data_ram_en && (load_store_type == 2'b10);
+  wire        enb = data_ram_en && (load_store_type != 2'b10);
 
   always @(*) begin
     wea = 16'd0;
@@ -58,8 +61,8 @@ module data_memory (
     case (load_store_type)
       2'b00: begin
         if (store_bar_load == 1'b0) begin
-          web = 4'b1000 >> byte_offset;
-          aligned_scalar_input = {24'd0, scalar_input[7:0]} << byte_offset * 8;
+          web = 4'b0001 << byte_offset;
+          aligned_scalar_input = {24'd0, scalar_input[7:0]} << (byte_offset * 8);
         end
       end
       2'b01: begin
@@ -73,6 +76,10 @@ module data_memory (
           wea = 16'hFFFF;
         end
       end
+      default: begin
+        wea = 16'd0;
+        web = 4'd0;
+      end
     endcase
   end
 
@@ -81,35 +88,39 @@ module data_memory (
 
   data_ram ram (
       .clka (clk),
-      .ena  (data_ram_en),
+      .ena  (ena),
       .wea  (wea),
-      .addra(data_addr[17:4]),
+      .addra(addra),
       .dina (vector_input),
       .douta(vector_wire),
       .clkb (clk),
-      .enb  (data_ram_en),
+      .enb  (enb),
       .web  (web),
-      .addrb(data_addr[17:2]),
-      .dinb (scalar_input),
+      .addrb(addrb),
+      .dinb (aligned_scalar_input),
       .doutb(scalar_wire)
   );
 
+  // Align read metadata with data_ram's 1-cycle synchronous read latency
+  reg [1:0] byte_offset_reg;
+  reg [1:0] load_store_type_reg;
+
   always @(posedge clk or posedge rst) begin
     if (rst) begin
-      vector_result <= 128'd0;
-      scalar_result <= 32'd0;
+      byte_offset_reg     <= 2'd0;
+      load_store_type_reg <= 2'd0;
     end else if (data_ram_en && store_bar_load == 1'b1) begin
-      case (load_store_type)
-        2'b00: begin
-          scalar_result <= {24'd0, scalar_wire[(8*byte_offset)+:8]};
-        end
-        2'b01: begin
-          scalar_result <= scalar_wire;
-        end
-        2'b10: begin
-          vector_result <= vector_wire;
-        end
-      endcase
+      byte_offset_reg     <= byte_offset;
+      load_store_type_reg <= load_store_type;
     end
+  end
+
+  always @(*) begin
+    vector_result = vector_wire;
+    case (load_store_type_reg)
+      2'b00:   scalar_result = {24'd0, scalar_wire[(8*byte_offset_reg)+:8]};
+      2'b01:   scalar_result = scalar_wire;
+      default: scalar_result = 32'd0;
+    endcase
   end
 endmodule

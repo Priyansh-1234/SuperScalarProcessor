@@ -31,7 +31,7 @@ module register_file4x128 (
     output wire [127:0] register1,
     output wire [127:0] register2
 );
-  wire [127:0] registers[3:0];
+  reg [127:0] registers[3:0];
   wire [1:0] v_addr = (mac == 1'b1) ? vd_addr : vs_addr;
   assign register1 = registers[v_addr];
   assign register2 = registers[vt_addr];
@@ -43,7 +43,7 @@ module register_file4x128 (
         registers[index] <= 128'd0;
       end
     end else if (write_en) begin
-      registers[index] <= write_data;
+      registers[write_addr] <= write_data;
     end
   end
 endmodule
