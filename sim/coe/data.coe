@@ -1,3 +1,38 @@
-memory_initialization_radix=16;
-memory_initialization_vector=
+; =========================================================================
+; Mini RISC Data Memory Initialization (data.coe)
+; Assembled from test_all.asm
+; Port A Width: 128-bit (4 x 32-bit words per line, little-endian: Word3_Word2_Word1_Word0)
+; Port B Width: 32-bit (word-addressed at Port B, byte-addressed by processor via EA >> 2)
+; =========================================================================
+;
+; Data Mapping:
+; [0x0000] vec_a
+; [0x0010] vec_b
+; [0x0020] vec_acc
+; [0x0030] vec_logic
+; [0x0040] word_arr
+; [0x0050] byte_arr
+; [0x0060] scratch_vec
+; [0x0080] scratch_mem
+; [0x0090] stack_mem
+; [0x00D0] stack_top
+; [0x00E0] test_status
+; =========================================================================
+
+memory_initialization_radix = 16;
+memory_initialization_vector =
+FFFFFFD80000001EFFFFFFEC0000000A,
+00000004000000030000000200000001,
+000001900000012C000000C800000064,
+F0F0F00F0000FF0F00FF000FFF00000F,
+0000002AAABBCCDDFFFFFFF111223344,
+00000000000000000000FF00807FAB12,
+00000000000000000000000000000000,
+00000000000000000000000000000000,
+00000000000000000000000000000000,
+00000000000000000000000000000000,
+00000000000000000000000000000000,
+00000000000000000000000000000000,
+00000000000000000000000000000000,
+00000000000000000000000000000000,
 00000000000000000000000000000000;

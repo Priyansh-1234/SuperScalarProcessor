@@ -121,7 +121,7 @@ module processor_datapath (
     case (rf_write_src)
       2'b00: write_addr = rd_addr;  // R type
       2'b01: write_addr = rt_addr;  // I type
-      2'b10: write_addr = 4'd15;    // jal ($ra)
+      2'b10: write_addr = 4'd15;  // jal ($ra)
       2'b11: write_addr = rs_addr;  // increment load/store and decj
     endcase
   end
@@ -207,9 +207,9 @@ module processor_datapath (
       .done        (mul128_done)
   );
 
-  reg  [31:0] alu32_input2;
+  reg [31:0] alu32_input2;
 
-  reg  [31:0] incr_value;
+  reg [31:0] incr_value;
   always @(*) begin
     case (load_store_type)
       2'b00:   incr_value = 32'd1;
@@ -248,7 +248,7 @@ module processor_datapath (
       .sign       (sign)
   );
 
-  reg  [127:0] alu128_input2;
+  reg [127:0] alu128_input2;
   always @(*) begin
     case (alu128_src)
       1'b0:    alu128_input2 = reg128_data2;
@@ -267,6 +267,7 @@ module processor_datapath (
       .splat_src       (splat_src),
       .rs_data         (reg32_data1),
       .imm_data        (se_imm),
+      .shamt           (shamt),
       .input1          (reg128_data1),
       .input2          (alu128_input2),
       .result          (alu128_result),

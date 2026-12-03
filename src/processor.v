@@ -6,8 +6,9 @@
 //      * rst : asynchronous active-high reset
 
 module processor (
-    input wire clk,
-    input wire rst
+    input  wire clk,
+    input  wire rst,
+    output wire halt
 );
   wire       pc_en;
   wire       fetch;
@@ -79,7 +80,8 @@ module processor (
       .data_ram_en    (data_ram_en),
       .store_bar_load (store_bar_load),
       .load_store_type(load_store_type),
-      .write_back_src (write_back_src)
+      .write_back_src (write_back_src),
+      .halt           (halt)
   );
 
   processor_datapath datapath (

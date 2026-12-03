@@ -88,21 +88,22 @@ R_TYPE_ALU = {
 
 R_TYPE_VECTOR = {
     # mnemonic: (opcode, funct, format)
-    # Vector-Vector: 'vec3' (vd, vs, vt), 'splat' (vd, rs)
-    "addv":  (0x0A, 0x00, "vec3"),
-    "subv":  (0x0A, 0x40, "vec3"),
-    "andv":  (0x0B, 0x00, "vec3"),
-    "orv":   (0x0B, 0x08, "vec3"),
-    "xorv":  (0x0B, 0x10, "vec3"),
-    "norv":  (0x0B, 0x18, "vec3"),
-    "mulv":  (0x00, 0x00, "vec3"),
-    "macv":  (0x01, 0x00, "vec3"),
-    "splat": (0x0C, 0x00, "splat"),
+    # Vector-Vector: 'vec3' (vd, vs, vt), 'valign' (vd, vs, vt, shamt), 'splat' (vd, rs)
+    "addv":   (0x0A, 0x00, "vec3"),
+    "subv":   (0x0A, 0x40, "vec3"),
+    "andv":   (0x0B, 0x00, "vec3"),
+    "orv":    (0x0B, 0x08, "vec3"),
+    "xorv":   (0x0B, 0x10, "vec3"),
+    "norv":   (0x0B, 0x18, "vec3"),
+    "valign": (0x09, 0x00, "valign"),
+    "mulv":   (0x00, 0x00, "vec3"),
+    "macv":   (0x01, 0x00, "vec3"),
+    "splat":  (0x0C, 0x00, "splat"),
     # Vector-Scalar Reductions: 'red' (rd, vs)
-    "reds":  (0x2A, 0x04, "red"),
-    "reda":  (0x2B, 0x04, "red"),
-    "redo":  (0x2B, 0x0C, "red"),
-    "redx":  (0x2B, 0x14, "red"),
+    "reds":   (0x2A, 0x04, "red"),
+    "reda":   (0x2B, 0x04, "red"),
+    "redo":   (0x2B, 0x0C, "red"),
+    "redx":   (0x2B, 0x14, "red"),
 }
 
 # I-Type Opcode definitions
@@ -611,7 +612,7 @@ class Assembler:
         # 3. R-Type Vector Instructions
         if mnemonic in R_TYPE_VECTOR:
             opcode, funct, fmt = R_TYPE_VECTOR[mnemonic]
-            vs, vt, vd, rd = 0, 0, 0, 0
+            vs, vt, vd, rd, shamt = 0, 0, 0, 0, 0
             note = ""
 
             if fmt == "vec3":
@@ -621,6 +622,19 @@ class Assembler:
                 vd = parse_vector_reg(operands[0], line_num)
                 vs = parse_vector_reg(operands[1], line_num)
                 vt = parse_vector_reg(operands[2], line_num)
+                dest = vd
+
+            elif fmt == "valign":
+                # valign vd, vs, vt, shamt
+                if len(operands) != 4:
+                    raise ValueError(f"Line {line_num}: 'valign' expects 4 operands: vd, vs, vt, shamt.")
+                vd = parse_vector_reg(operands[0], line_num)
+                vs = parse_vector_reg(operands[1], line_num)
+                vt = parse_vector_reg(operands[2], line_num)
+                shamt_val = self._eval_immediate(operands[3], line_num)
+                if not (0 <= shamt_val <= 3):
+                    raise ValueError(f"Line {line_num}: valign shift amount {shamt_val} out of range (0..3).")
+                shamt = shamt_val & 0x3
                 dest = vd
 
             elif fmt == "splat":
@@ -641,7 +655,7 @@ class Assembler:
                 vt = 0
                 dest = rd
 
-            word = (opcode << 24) | (vs << 20) | (vt << 16) | (dest << 12) | (funct & 0x7F)
+            word = (opcode << 24) | (vs << 20) | (vt << 16) | (dest << 12) | (shamt << 7) | (funct & 0x7F)
             return word, note
 
         # 4. I-Type Instructions

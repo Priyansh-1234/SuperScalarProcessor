@@ -24,7 +24,7 @@ module partial_product_generator (
 
   always @(*) begin
     if (zero) begin
-      result <= 64'd0;
+      result = 64'd0;
     end else begin
       case ({
         double, negate

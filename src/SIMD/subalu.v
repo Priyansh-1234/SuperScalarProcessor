@@ -15,6 +15,7 @@
 //                        - 1: data from register rs
 //      * rs_data       : data in the rs register
 //      * imm_data      : data available in the immediate register
+//      * valign_data   : word for valign instruction
 //      * input1        : first input to the ALU
 //      * input2        : second input to the ALU
 //      * result        : result of the sub ALU
@@ -26,6 +27,7 @@ module subalu (
     input  wire               splat_src,
     input  wire signed [31:0] rs_data,
     input  wire signed [31:0] imm_data,
+    input  wire signed [31:0] valign_data,
     input  wire signed [31:0] input1,
     input  wire signed [31:0] input2,
     output reg signed  [31:0] result
@@ -51,6 +53,7 @@ module subalu (
   always @(*) begin
     case (func_class)
       2'b00:   result = splat_result;
+      2'b01:   result = valign_data;
       2'b10:   result = adder_result;
       2'b11:   result = logic_result;
       default: result = 32'd0;

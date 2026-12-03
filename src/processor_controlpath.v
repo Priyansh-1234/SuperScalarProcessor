@@ -90,7 +90,8 @@ module processor_controlpath (
     output reg        data_ram_en,
     output reg        store_bar_load,
     output reg  [1:0] load_store_type,
-    output reg  [2:0] write_back_src
+    output reg  [2:0] write_back_src,
+    output reg        halt
 );
   localparam S_FETCH         = 4'd0;
   localparam S_DECODE        = 4'd1;
@@ -137,7 +138,7 @@ module processor_controlpath (
   wire       increment = opcode[3];
   wire       mem_load = opcode[2];
   wire       fbm_inst = (instruction_type == R_TYPE && r_write_back_src == WB_MUL);
-  wire       vec_mul = fbm_inst && (!opcode[1]);
+  wire       vec_mul = fbm_inst && (!opcode[2]);
   wire       mac_inst = fbm_inst && opcode[0];
   wire       mul_done = vec_mul ? mul128_done : mul32_done;
 
@@ -251,6 +252,7 @@ module processor_controlpath (
     store_bar_load  = 1'd0;
     load_store_type = 2'd0;
     write_back_src  = 3'd0;
+    halt            = 1'd0;
 
     case (curr_state)
       S_FETCH: begin
@@ -470,6 +472,7 @@ module processor_controlpath (
 
       S_HALT: begin
         pc_en = 1'b0;
+        halt  = 1'b1;
       end
     endcase
   end
