@@ -23,20 +23,35 @@ module register_file16x32 (
     input  wire [ 3:0] rs_addr,
     input  wire [ 3:0] rt_addr,
     input  wire [ 3:0] rd_addr,
-    input  wire        mac,
     input  wire [ 3:0] write_addr,
     input  wire [31:0] write_data,
     input  wire        write_en,
-    output wire [31:0] register1,
-    output wire [31:0] register2
+    output wire [31:0] rs_data,
+    output wire [31:0] rt_data,
+    output wire [31:0] rd_data
 );
   reg [31:0] registers[15:0];
   integer index;
 
-  wire [3:0] r_addr = (mac == 1'b1) ? rd_addr : rs_addr;
-  assign register1 = registers[r_addr];
-  assign register2 = registers[rt_addr];
-
+  // WB to ID forwarding
+  assign rs_data =
+    (rs_addr == 4'd0) ?
+                      32'd0 :
+                      (write_en && write_addr == rs_addr) ?
+                                                          write_data :
+                                                          registers[rs_addr];
+  assign rt_data =
+    (rt_addr == 4'd0) ?
+                      32'd0 :
+                      (write_en && write_addr == rt_addr) ?
+                                                          write_data :
+                                                          registers[rt_addr];
+  assign rd_data =
+    (rd_addr == 4'd0) ?
+                      32'd0 :
+                      (write_en && write_addr == rd_addr) ?
+                                                          write_data :
+                                                          registers[rd_addr];
   always @(posedge clk or posedge rst) begin
     if (rst) begin
       for (index = 0; index < 16; index = index + 1) begin

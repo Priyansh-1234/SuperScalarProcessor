@@ -10,6 +10,15 @@ module processor (
     input  wire rst,
     output wire halt
 );
+  wire sys_rst;
+  (* ASYNC_REG = "TRUE" *) reg [1:0] sync_rst_chain;
+
+  always @(posedge clk or posedge rst) begin
+    sync_rst_chain <= {sync_rst_chain[0], rst};
+  end
+
+  assign sys_rst = sync_rst_chain[1];
+
   wire       pc_en;
   wire       fetch;
   wire       mac;
@@ -47,7 +56,7 @@ module processor (
 
   processor_controlpath controlpath (
       .clk            (clk),
-      .rst            (rst),
+      .rst            (sys_rst),
       .opcode         (opcode),
       .funct          (funct),
       .mul32_busy     (mul32_busy),
@@ -86,7 +95,7 @@ module processor (
 
   processor_datapath datapath (
       .clk            (clk),
-      .rst            (rst),
+      .rst            (sys_rst),
       .pc_en          (pc_en),
       .fetch          (fetch),
       .mac            (mac),

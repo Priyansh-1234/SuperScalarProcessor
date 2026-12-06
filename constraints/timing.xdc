@@ -12,3 +12,8 @@ set_property -dict { PACKAGE_PIN N17   IOSTANDARD LVCMOS33 } [get_ports { rst }]
 ## This is also present so that the vivado optimizer doesn't optimize out
 ## the whole processor
 set_property -dict { PACKAGE_PIN H17   IOSTANDARD LVCMOS33 } [get_ports { halt }];
+
+## Setting a false path from reset to halt pins stopping vivado from optimizing
+## the asynchronous path
+set_false_path -from  [get_ports { rst }];
+set_false_path -to    [get_ports { halt }];

@@ -18,8 +18,12 @@
 module instruction_memory (
     input  wire        clk,
     input  wire        rst,
+    input  wire        stall_if,
+    input  wire        stall_id,
+    input  wire        flush_if_id,
     input  wire        fetch,
-    input  wire [11:0] inst_addr,
+    input  wire [31:0] inst_addr,
+    output wire [31:0] id_instruction,
     output wire [ 7:0] opcode,
     output wire [ 3:0] rs_addr,
     output wire [ 3:0] rt_addr,
@@ -27,32 +31,49 @@ module instruction_memory (
     output wire [ 4:0] shamt,
     output wire [ 6:0] funct,
     output wire [15:0] imm,
-    output wire [23:0] jta
+    output wire [23:0] jta,
+    output reg  [31:0] pc_plus_4_if_id
 );
-  wire [31:0] instruction_wire;
-  (* max_fanout = 32 *)reg  [31:0] instruction_register;
-
-  instruction_rom rom (
-      .clka (~clk),
-      .ena  (fetch),
-      .addra(inst_addr),
-      .douta(instruction_wire)
-  );
-
+  reg if_id_valid;
   always @(posedge clk or posedge rst) begin
     if (rst) begin
-      instruction_register <= 32'hC0000000;  // NOP
-    end else if (fetch) begin
-      instruction_register <= instruction_wire;
+      if_id_valid = 1'b0;
+    end else begin
+      casez ({
+        flush_if_id, stall_id
+      })
+        2'b1?: if_id_valid = 1'b0;
+        2'b01: if_id_valid = 1'b0;
+        2'b00: if_id_valid = 1'b1;
+      endcase
     end
   end
 
-  assign opcode  = instruction_register[31:24];
-  assign rs_addr = instruction_register[23:20];
-  assign rt_addr = instruction_register[19:16];
-  assign rd_addr = instruction_register[15:12];
-  assign shamt   = instruction_register[11:7];
-  assign funct   = instruction_register[6:0];
-  assign imm     = instruction_register[15:0];
-  assign jta     = instruction_register[23:0];
+  instruction_rom rom (
+      .clka (clk),
+      .ena  (~stall_if),
+      .addra(inst_addr[11:0]),
+      .douta(instruction_wire)
+  );
+  localparam [31:0] NOP_INST = 32'hC0000000;
+
+  assign id_instruction = if_id_valid ? instruction_wire : NOP_INST;
+
+  assign opcode         = id_instruction[31:24];
+  assign rs_addr        = id_instruction[23:20];
+  assign rt_addr        = id_instruction[19:16];
+  assign rd_addr        = id_instruction[15:12];
+  assign shamt          = id_instruction[11:7];
+  assign funct          = id_instruction[6:0];
+  assign imm            = id_instruction[15:0];
+  assign jta            = id_instruction[23:0];
+
+  always @(posedge clk or posedge rst) begin
+    if (rst) begin
+      pc_plus_4_if_id <= 32'd4;
+    end else if (!stall_if) begin
+      pc_plus_4_if_id <= inst_addr + 4;
+    end
+  end
+
 endmodule

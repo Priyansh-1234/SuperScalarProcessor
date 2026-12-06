@@ -82,7 +82,7 @@ module alu32 (
   flags f (
       .clk       (clk),
       .rst       (rst),
-      .alu_result(result),
+      .alu_result(adder_result),
       .arithmetic(arithmetic),
       .zero      (zero),
       .sign      (sign)

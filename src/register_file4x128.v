@@ -7,8 +7,6 @@
 //    * vs_addr     : The address of register rs specified in instruction
 //    * vt_addr     : The address of register rt specified in instruction
 //    * vd_addr     : The address of register rd specified in instruction
-//    * mac         : If the instruction is mac then chooses result1 to be
-//                    corresponding to rd_addr otherwise rs_addr
 //    * write_addr  : the registers to be written to
 //    * write_data  : the data to be written with
 //    * write_en    : whether to write to the register file or not
@@ -24,17 +22,24 @@ module register_file4x128 (
     input  wire [  1:0] vs_addr,
     input  wire [  1:0] vt_addr,
     input  wire [  1:0] vd_addr,
-    input  wire         mac,
     input  wire [  1:0] write_addr,
     input  wire [127:0] write_data,
     input  wire         write_en,
-    output wire [127:0] register1,
-    output wire [127:0] register2
+    output wire [127:0] vs_data,
+    output wire [127:0] vt_data,
+    output wire [127:0] vd_data
 );
   reg [127:0] registers[3:0];
-  wire [1:0] v_addr = (mac == 1'b1) ? vd_addr : vs_addr;
-  assign register1 = registers[v_addr];
-  assign register2 = registers[vt_addr];
+
+  assign vs_data = (write_en && write_addr == vs_addr) ?
+                                                       write_data:
+                                                       registers[vs_addr];
+  assign vt_data = (write_en && write_addr == vt_addr) ?
+                                                       write_data:
+                                                       registers[vt_addr];
+  assign vd_data = (write_en && write_addr == vd_addr) ?
+                                                       write_data:
+                                                       registers[vd_addr];
 
   integer index;
   always @(posedge clk or posedge rst) begin
