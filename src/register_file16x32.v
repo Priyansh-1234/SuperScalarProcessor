@@ -7,13 +7,12 @@
 //    * rs_addr     : The address of register rs specified in instruction
 //    * rt_addr     : The address of register rt specified in instruction
 //    * rd_addr     : The address of register rd specified in instruction
-//    * mac         : If the instruction is mac then chooses result1 to be
-//                    corresponding to rd_addr otherwise rs_addr
 //    * write_addr  : the registers to be written to
-//    * write_data  : the data to be written with
 //    * write_en    : whether to write to the register file or not
-//    * register1   : Value of the first register selected
-//    * register2   : Value of the second register selected
+//    * write_data  : the data to be written with
+//    * rs_data     : Value of the rs register
+//    * rt_data     : Value of the rt register
+//    * rd_data     : Value of the rd register
 //
 //    The register r0 is hardwired to be always 0
 
@@ -24,16 +23,15 @@ module register_file16x32 (
     input  wire [ 3:0] rt_addr,
     input  wire [ 3:0] rd_addr,
     input  wire [ 3:0] write_addr,
-    input  wire [31:0] write_data,
     input  wire        write_en,
+    input  wire [31:0] write_data,
     output wire [31:0] rs_data,
     output wire [31:0] rt_data,
     output wire [31:0] rd_data
 );
   reg [31:0] registers[15:0];
-  integer index;
 
-  // WB to ID forwarding
+  // WB -> ID forwarding
   assign rs_data =
     (rs_addr == 4'd0) ?
                       32'd0 :
@@ -52,12 +50,14 @@ module register_file16x32 (
                       (write_en && write_addr == rd_addr) ?
                                                           write_data :
                                                           registers[rd_addr];
+
+  integer index;
   always @(posedge clk or posedge rst) begin
     if (rst) begin
       for (index = 0; index < 16; index = index + 1) begin
         registers[index] <= 32'd0;
       end
-    end else if ((write_en == 1'b1) && (write_addr != 4'd0)) begin
+    end else if (write_en && write_addr != 4'd0) begin
       registers[write_addr] <= write_data;
     end
   end
