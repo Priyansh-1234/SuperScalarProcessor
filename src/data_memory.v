@@ -35,7 +35,7 @@ module data_memory (
     input  wire         rst,
     input  wire         data_ram_en,
     input  wire         store_bar_load,
-    input  wire [ 17:0] data_addr,
+    input  wire [ 31:0] data_addr,
     input  wire [127:0] vector_input,
     input  wire [ 31:0] scalar_input,
     input  wire [  1:0] load_store_type,

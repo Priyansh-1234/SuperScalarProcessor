@@ -8,7 +8,7 @@ module processor_datapath (
     input wire       stall_id,
     input wire       flush_if_id
 );
-
+  localparam [31:0] NOP_INST = 32'hC0000000;
   wire [31:0] next_pc;
   wire [31:0] curr_pc;
   pc_unit pcu (
@@ -24,6 +24,8 @@ module processor_datapath (
   wire [31:0] rs_data;
   wire [15:0] if_id_imm = if_id_inst[15:0];
   wire [23:0] if_id_jta = if_id_inst[23:0];
+  wire zero;
+  wire sign;
   next_addr na (
       .if_id_pc_plus_4(if_id_pc_plus_4),
       .id_branch      (id_branch),
@@ -93,66 +95,303 @@ module processor_datapath (
       .vd_data   (vd_data)
   );
 
-  reg [ 31:0] id_ex_inst;
-  reg [ 31:0] id_ex_rs;
-  reg [ 31:0] id_ex_rt;
-  reg [ 31:0] id_ex_rd;
-  reg [127:0] id_ex_vs;
-  reg [127:0] id_ex_vt;
-  reg [127:0] id_ex_vd;
+  reg  [ 31:0] id_ex_inst;
+  reg  [ 31:0] id_ex_imm;
+  reg  [ 31:0] id_ex_rs;
+  reg  [ 31:0] id_ex_rt;
+  reg  [ 31:0] id_ex_rd;
+  reg  [127:0] id_ex_vs;
+  reg  [127:0] id_ex_vt;
+  reg  [127:0] id_ex_vd;
+  reg  [ 31:0] id_ex_auto_incr;
 
-  localparam [1:0] NORMAL  = 2'b00;
-  localparam [1:0] FWD_EX  = 2'b01;
-  localparam [1:0] FWD_MEM = 2'b10;
-  localparam [1:0] FWD_WB  = 2'b11;
+  wire [ 31:0] if_id_se_imm;
+  sign_extender se (
+      .imm   (if_id_imm),
+      .result(if_id_se_imm)
+  );
+
+  localparam [2:0] NORMAL = 2'b00;
+  localparam [2:0] FWD_EX = 2'b01;
+  localparam [2:0] FWD_MEM = 2'b10;
+  localparam [2:0] FWD_WB = 2'b11;
+  localparam [2:0] FWD_EX_RED = 3'b100;
+  wire [ 31:0] ex_alu32_result;
+  wire [127:0] ex_alu128_result;
+  wire [ 31:0] mem_wb32_data;
+  wire [127:0] mem_wb128_data;
+  wire [ 31:0] ex_reduction_result;
   always @(posedge clk or posedge rst) begin
     if (rst) begin
-      id_ex_inst <= 32'd0;
-      id_ex_rs   <= 32'd0;
-      id_ex_rt   <= 32'd0;
-      id_ex_rd   <= 32'd0;
-      id_ex_vs   <= 128'd0;
-      id_ex_vt   <= 128'd0;
-      id_ex_vd   <= 128'd0;
+      id_ex_inst      <= NOP_INST;
+      id_ex_imm       <= 32'd0;
+      id_ex_rs        <= 32'd0;
+      id_ex_rt        <= 32'd0;
+      id_ex_rd        <= 32'd0;
+      id_ex_vs        <= 128'd0;
+      id_ex_vt        <= 128'd0;
+      id_ex_vd        <= 128'd0;
+      id_ex_auto_incr <= 32'd0;
     end else if (!stall_id) begin
       id_ex_inst <= if_id_inst;
+      id_ex_imm  <= if_id_se_imm;
+      case (load_store_type)
+        2'b00:   id_ex_auto_incr <= 32'd1;
+        2'b01:   id_ex_auto_incr <= 32'd4;
+        2'b10:   id_ex_auto_incr <= 32'd16;
+        default: id_ex_auto_incr <= 32'd0;
+      endcase
       case (rs_src)
-        NORMAL:  id_ex_rs <= rs_data;
-        FWD_EX:  id_ex_rs <= ex_alu32_result;
-        FWD_MEM: id_ex_rs <= mem32_result;
-        FWD_WB:  id_ex_rs <= rs_data;  // Forwarded in the register file module itself
+        NORMAL:     id_ex_rs <= rs_data;
+        FWD_EX:     id_ex_rs <= ex_alu32_result;
+        FWD_MEM:    id_ex_rs <= mem_wb32_data;
+        FWD_WB:     id_ex_rs <= rs_data;  // Forwarded in the register file module itself
+        FWD_EX_RED: id_ex_rs <= ex_reduction_result;
       endcase
       case (rt_src)
-        NORMAL:  id_ex_rt <= rt_data;
-        FWD_EX:  id_ex_rt <= ex_alu32_result;
-        FWD_MEM: id_ex_rt <= mem32_result;
-        FWD_WB:  id_ex_rt <= rt_data;  // Forwarded in the register file module itself
+        NORMAL:     id_ex_rt <= rt_data;
+        FWD_EX:     id_ex_rt <= ex_alu32_result;
+        FWD_MEM:    id_ex_rt <= mem_wb32_data;
+        FWD_WB:     id_ex_rt <= rt_data;  // Forwarded in the register file module itself
+        FWD_EX_RED: id_ex_rt <= ex_reduction_result;
       endcase
       case (rd_src)
-        NORMAL:  id_ex_rd <= rd_data;
-        FWD_EX:  id_ex_rd <= ex_alu32_result;
-        FWD_MEM: id_ex_rd <= mem32_result;
-        FWD_WB:  id_ex_rd <= rd_data;  // Forwarded in the register file module itself
+        NORMAL:     id_ex_rd <= rd_data;
+        FWD_EX:     id_ex_rd <= ex_alu32_result;
+        FWD_MEM:    id_ex_rd <= mem_wb32_data;
+        FWD_WB:     id_ex_rd <= rd_data;  // Forwarded in the register file module itself
+        FWD_EX_RED: id_ex_rd <= ex_reduction_result;
       endcase
       case (vs_src)
-        NORMAL:  id_ex_vs <= vs_data;
-        FWD_EX:  id_ex_vs <= ex_alu128_result;
-        FWD_MEM: id_ex_vs <= mem128_result;
-        FWD_WB:  id_ex_vs <= vs_data;  // Forwarded in the register file module itself
+        NORMAL[1:0]:  id_ex_vs <= vs_data;
+        FWD_EX[1:0]:  id_ex_vs <= ex_alu128_result;
+        FWD_MEM[1:0]: id_ex_vs <= mem_wb128_data;
+        FWD_WB[1:0]:  id_ex_vs <= vs_data;  // Forwarded in the register file module itself
       endcase
       case (vt_src)
-        NORMAL:  id_ex_vt <= vt_data;
-        FWD_EX:  id_ex_vt <= ex_alu128_result;
-        FWD_MEM: id_ex_vt <= mem128_result;
-        FWD_WB:  id_ex_vt <= vt_data;  // Forwarded in the register file module itself
+        NORMAL[1:0]:  id_ex_vt <= vt_data;
+        FWD_EX[1:0]:  id_ex_vt <= ex_alu128_result;
+        FWD_MEM[1:0]: id_ex_vt <= mem_wb128_data;
+        FWD_WB[1:0]:  id_ex_vt <= vt_data;  // Forwarded in the register file module itself
       endcase
       case (vd_src)
-        NORMAL:  id_ex_vd <= vd_data;
-        FWD_EX:  id_ex_vd <= ex_alu128_result;
-        FWD_MEM: id_ex_vd <= mem128_result;
-        FWD_WB:  id_ex_vd <= vd_data;  // Forwarded in the register file module itself
+        NORMAL[1:0]:  id_ex_vd <= vd_data;
+        FWD_EX[1:0]:  id_ex_vd <= ex_alu128_result;
+        FWD_MEM[1:0]: id_ex_vd <= mem_wb128_data;
+        FWD_WB[1:0]:  id_ex_vd <= vd_data;  // Forwarded in the register file module itself
       endcase
     end
+  end
+
+  wire        mul32_start;
+  wire        mul32_busy;
+  wire        mul32_done;
+  wire [31:0] mul32_result;
+  wire [31:0] mul32_hi_result;
+  fast_booth_multiplier32 fmb32 (
+      .clk         (clk),
+      .rst         (rst),
+      .start       (mul32_start),
+      .multiplicand(id_ex_rs),
+      .multiplier  (id_ex_rt),
+      .lo          (mul32_result),
+      .hi          (mul32_hi_result),
+      .busy        (mul32_busy),
+      .done        (mul32_done)
+  );
+
+  wire         mul128_start;
+  wire         mul128_busy;
+  wire         mul128_done;
+  wire [127:0] mul128_result;
+  wire [127:0] mul128_hi_result;
+  fast_booth_multiplier128 fmb128 (
+      .clk         (clk),
+      .rst         (rst),
+      .start       (mul128_start),
+      .multiplicand(id_ex_vs),
+      .multiplier  (id_ex_vt),
+      .lo          (mul128_result),
+      .hi          (mul128_hi_result),
+      .busy        (mul128_busy),
+      .done        (mul128_done)
+  );
+
+  wire [31:0] alu32_input1;
+  always @(*) begin
+    case (mac)
+      1'b0:    alu32_input1 = id_ex_rs;
+      1'b1:    alu32_input1 = id_ex_rd;
+      default: alu32_input1 = 32'd0;
+    endcase
+  end
+
+  wire [31:0] alu32_input2;
+  localparam [1:0] RT        = 2'b00;
+  localparam [1:0] IMM       = 2'b01;
+  localparam [1:0] MUL       = 2'b10;
+  localparam [1:0] AUTO_INCR = 2'b11;
+  always @(*) begin
+    case (alu32_src)
+      RT:        alu32_input2 = id_ex_rt;
+      IMM:       alu32_input2 = id_ex_imm;
+      MUL:       alu32_input2 = mul32_result;
+      AUTO_INCR: alu32_input2 = id_ex_auto_incr;
+      default:   alu32_input2 = 32'd0;
+    endcase
+  end
+
+  wire [4:0] id_ex_shamt = id_ex_inst[11:7];
+  alu32 a32 (
+      .clk        (clk),
+      .rst        (rst),
+      .arithmetic (arithmetic),
+      .input1     (alu32_input1),
+      .input2     (alu32_input2),
+      .shamt      (id_ex_shamt),
+      .func_class (func_class),
+      .add_bar_sub(add_bar_sub),
+      .logic_func (logic_func),
+      .shift_src  (shift_src),
+      .shift_func (shift_func),
+      .result     (ex_alu32_result),
+      .zero       (zero),
+      .sign       (sign)
+  );
+
+  wire [127:0] alu128_input1;
+  always @(*) begin
+    case (mac)
+      1'b0:    alu128_input1 = id_ex_vs;
+      1'b1:    alu128_input1 = id_ex_vd;
+      default: alu128_input1 = 128'd0;
+    endcase
+  end
+
+  wire [127:0] alu128_input2;
+  localparam FROM_VT   = 1'b0;
+  localparam FROM_MULV = 1'b1;
+  always @(*) begin
+    case (alu128_src)
+      FROM_VT:   alu128_input2 = id_ex_vt;
+      FROM_MULV: alu128_input2 = id_ex_mul128_result;
+      default:   alu128_input2 = 128'd0;
+    endcase
+  end
+
+  alu128 a128 (
+      .func_class      (func_class),
+      .reduction       (reduction),
+      .logic_func      (logic_func[1:0]),
+      .add_bar_sub     (add_bar_sub),
+      .splat_src       (splat_src),
+      .rs_data         (id_ex_rs),
+      .imm_data        (id_ex_imm),
+      .shamt           (id_ex_shamt),
+      .input1          (alu128_input1),
+      .input2          (alu128_input2),
+      .result          (ex_alu128_result),
+      .reduction_result(ex_reduction_result)
+  );
+
+  reg [ 31:0] ex_mem_rs;
+  reg [ 31:0] ex_mem_mul32_result;
+  reg [127:0] ex_mem_mul128_result;
+  reg [ 31:0] ex_mem_rt;
+  reg [127:0] ex_mem_vt;
+  reg [ 31:0] ex_mem_alu32_result;
+  reg [127:0] ex_mem_alu128_result;
+  reg [ 31:0] ex_mem_reduction_result;
+  reg [ 31:0] ex_mem_inst;
+  always @(posedge clk or posedge rst) begin
+    if (rst) begin
+      ex_mem_inst             <= NOP_INST;
+      ex_mem_rs               <= 32'd0;
+      ex_mem_mul32_result     <= 32'd0;
+      ex_mem_mul128_result    <= 128'd0;
+      ex_mem_rt               <= 32'd0;
+      ex_mem_vt               <= 128'd0;
+      ex_mem_alu32_result     <= 32'd0;
+      ex_mul_alu128_reslut    <= 128'd0;
+      ex_mem_reduction_result <= 32'd0;
+    end else if (!stall_ex) begin
+      ex_mem_inst             <= id_ex_inst;
+      ex_mem_rs               <= 32'd0;
+      ex_mem_mul32_result     <= mul32_result;
+      ex_mem_mul128_result    <= mul128_result;
+      ex_mem_rt               <= id_ex_rt;
+      ex_mem_vt               <= id_ex_vt;
+      ex_mem_alu32_result     <= ex_alu32_result;
+      ex_mem_alu128_result    <= ex_alu128_result;
+      ex_mem_reduction_result <= ex_reduction_result;
+    end
+  end
+
+  data_memory data (
+      .clk            (clk),
+      .rst            (rst),
+      .data_ram_en    (data_ram_en),
+      .store_bar_load (store_bar_load),
+      .data_addr      (id_ex_alu32_result),
+      .vector_input   (ex_mem_vt),
+      .scalar_input   (ex_mem_rt),
+      .load_store_type(load_store_type),
+      .vector_result  (mem_wb128_data),
+      .scalar_result  (mem_wb32_data)
+  );
+
+  reg [ 31:0] mem_wb_inst;
+  reg [ 31:0] mem_wb_mul32_result;
+  reg [ 31:0] mem_wb_mul128_result;
+  reg [ 31:0] mem_wb_rs;
+  reg [ 31:0] mem_wb_alu32_result;
+  reg [127:0] mem_wb_alu128_result;
+  reg [ 32:0] mem_wb_reduction_result;
+  always @(posedge clk or posedge rst) begin
+    if (rst) begin
+      mem_wb_inst             <= NOP_INST;
+      mem_wb_rs               <= 32'd0;
+      mem_wb_mul32_result     <= 32'd0;
+      mem_wb_mul128_result    <= 128'd0;
+      mem_wb_alu32_result     <= 32'd0;
+      mem_wb_alu128_result    <= 128'd0;
+      mem_wb_reduction_result <= 32'd0;
+    end else begin
+      mem_wb_inst             <= ex_mem_inst;
+      mem_wb_rs               <= ex_mem_rs;
+      mem_wb_mul32_result     <= ex_mem_mul32_result;
+      mem_wb_mul128_result    <= ex_mem_mul128_result;
+      mem_wb_alu32_result     <= ex_mem_alu32_result;
+      mem_wb_alu128_result    <= ex_mem_alu128_result;
+      mem_wb_reduction_result <= ex_mem_reduction_result;
+    end
+  end
+
+  localparam [2:0] FROM_MUL       = 3'b000;
+  localparam [2:0] FROM_VEC       = 3'b001;
+  localparam [2:0] FROM_ALU       = 3'b010;
+  localparam [2:0] FROM_DATA      = 3'b011;
+  localparam [2:0] FROM_NEXT_ADDR = 3'b100;
+  localparam [2:0] FROM_RED       = 3'b101;
+  localparam [2:0] FROM_CMOV      = 3'b110;
+  always @(*) begin
+    case (write_back_src)
+      FROM_MUL:       wb_write32_data = mem_wb_mul32_result;
+      FROM_VEC:       wb_write32_data = 32'd0;  // vector register file employed
+      FROM_ALU:       wb_write32_data = mem_wb_alu32_result;
+      FROM_DATA:      wb_write32_data = mem_wb32_data;
+      FROM_NEXT_ADDR: wb_write32_data = mem_wb_incr_pc;
+      FROM_RED:       wb_write32_data = mem_wb_reduction_result;
+      FROM_CMOV:      wb_write32_data = mem_wb_rs;
+      default:        wb_write32_data = 32'd0;
+    endcase
+
+    case (write_back_src[1:0])
+      FROM_MUL:  wb_write128_data = mem_wb_mul128_result;
+      FROM_VEC:  wb_write128_data = mem_wb_alu128_result;
+      FROM_DATA: wb_write128_data = mem_wb128_data;
+      default:   wb_write128_data = 128'd0;
+    endcase
   end
 endmodule
 
