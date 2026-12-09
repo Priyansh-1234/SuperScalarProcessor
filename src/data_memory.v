@@ -16,6 +16,7 @@
 // @params:
 //      * clk             : clk at which data is accessed
 //      * rst             : reset pins for the load control registers
+//      * stall_mem       : stalls the MEM phase of the pipeline
 //      * data_ram_en     : enable for the ram
 //      * store_bar_load  : whether the instruction is load or store
 //                        - 0: store
@@ -33,6 +34,7 @@
 module data_memory (
     input  wire         clk,
     input  wire         rst,
+    input  wire         stall_mem,
     input  wire         data_ram_en,
     input  wire         store_bar_load,
     input  wire [ 31:0] data_addr,
@@ -50,8 +52,8 @@ module data_memory (
   wire [15:0] addrb = data_addr[17:2];
   reg  [31:0] aligned_scalar_input;
 
-  wire        ena = data_ram_en && (load_store_type == 2'b10);
-  wire        enb = data_ram_en && (load_store_type != 2'b10);
+  wire        ena = !stall_mem && data_ram_en && (load_store_type == 2'b10);
+  wire        enb = !stall_mem && data_ram_en && (load_store_type != 2'b10);
 
   always @(*) begin
     wea = 16'd0;
@@ -101,16 +103,15 @@ module data_memory (
       .doutb(scalar_wire)
   );
 
-  // Align read metadata with data_ram's 1-cycle synchronous read latency
   reg [1:0] byte_offset_reg;
   reg [1:0] load_store_type_reg;
 
   always @(posedge clk or posedge rst) begin
     if (rst) begin
-      byte_offset_reg     <= 2'd0;
+      byte_offset_reg <= 2'd0;
       load_store_type_reg <= 2'd0;
-    end else if (data_ram_en && store_bar_load == 1'b1) begin
-      byte_offset_reg     <= byte_offset;
+    end else if (!stall_mem && data_ram_en && store_bar_load) begin
+      byte_offset_reg <= byte_offset;
       load_store_type_reg <= load_store_type;
     end
   end

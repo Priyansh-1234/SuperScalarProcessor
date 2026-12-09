@@ -22,23 +22,23 @@ module instruction_memory (
     output reg  [31:0] if_id_pc_plus_4
 );
   reg if_id_valid;
+
   always @(posedge clk or posedge rst) begin
     if (rst) begin
-      if_id_valid = 1'b0;
+      if_id_valid <= 1'b0;
+    end else if (stall_id) begin
+      if_id_valid <= if_id_valid;
+    end else if (flush_if_id) begin
+      if_id_valid <= 1'b0;
     end else begin
-      casez ({
-        flush_if_id, stall_id
-      })
-        2'b1?: if_id_valid = 1'b0;
-        2'b01: if_id_valid = 1'b0;
-        2'b00: if_id_valid = 1'b1;
-      endcase
+      if_id_valid <= 1'b1;
     end
   end
 
+  wire [31:0] instruction_wire;
   instruction_rom rom (
       .clka (clk),
-      .ena  (~stall_if),
+      .ena  (~stall_id),
       .addra(inst_addr[13:2]),
       .douta(instruction_wire)
   );
@@ -49,7 +49,7 @@ module instruction_memory (
   always @(posedge clk or posedge rst) begin
     if (rst) begin
       if_id_pc_plus_4 <= 32'd4;
-    end else if (!stall_if) begin
+    end else if (!stall_id) begin
       if_id_pc_plus_4 <= inst_addr + 4;
     end
   end

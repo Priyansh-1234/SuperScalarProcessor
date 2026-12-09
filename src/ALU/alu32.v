@@ -22,9 +22,9 @@
 //      * sign        : sign flag
 
 module alu32 (
-    input  wire               clk,
-    input  wire               rst,
-    input  wire               arithmetic,
+    //     input  wire               clk,
+    //     input  wire               rst,
+    //     input  wire               arithmetic,
     input  wire signed [31:0] input1,
     input  wire signed [31:0] input2,
     input  wire        [ 4:0] shamt,
@@ -79,12 +79,14 @@ module alu32 (
     endcase
   end
 
-  flags f (
-      .clk       (clk),
-      .rst       (rst),
-      .alu_result(adder_result),
-      .arithmetic(arithmetic),
-      .zero      (zero),
-      .sign      (sign)
-  );
+  assign zero = ~|(adder_result);
+  assign sign = adder_result[31];
+//   flags f (
+//       .clk       (clk),
+//       .rst       (rst),
+//       .alu_result(adder_result),
+//       .arithmetic(arithmetic),
+//       .zero      (zero),
+//       .sign      (sign)
+//   );
 endmodule
