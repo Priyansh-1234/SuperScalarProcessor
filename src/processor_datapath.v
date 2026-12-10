@@ -33,6 +33,7 @@
 //      * ex_vs_src           : EX vector vs forwarding select (00: ID/EX, 01: EX/MEM, 10: WB)
 //      * ex_vt_src           : EX vector vt forwarding select (same encoding as ex_vs_src)
 //      * ex_vd_src           : EX vector vd forwarding select (same encoding as ex_vs_src)
+//      * ex_load_stall       : 1 when EX waits on a MEM load (suppresses multiplier start)
 //      * mul32_start         : EX trigger for 32-bit Booth multiplier (pulse-gated internally)
 //      * mul32_busy          : 32-bit multiplier busy flag
 //      * mul32_done          : 32-bit multiplier done flag
@@ -88,9 +89,9 @@ module processor_datapath (
 
     output reg [31:0] id_ex_inst,
 
-    input wire ex_mac,
+    input wire       ex_mac,
     input wire [1:0] ex_alu32_src,
-    input wire ex_alu128_src,
+    input wire       ex_alu128_src,
 
     input wire [2:0] ex_rs_src,
     input wire [2:0] ex_rt_src,
@@ -99,6 +100,7 @@ module processor_datapath (
     input wire [1:0] ex_vt_src,
     input wire [1:0] ex_vd_src,
 
+    input  wire ex_load_stall,
     input  wire mul32_start,
     output wire mul32_busy,
     output wire mul32_done,
@@ -326,55 +328,55 @@ module processor_datapath (
     end
   end
 
-  localparam [2:0] FWD_ID       = 3'b000;
-  localparam [2:0] FWD_EX       = 3'b001;
-  localparam [2:0] FWD_MEM      = 3'b010;
-  localparam [2:0] FWD_EX_INCR  = 3'b011;
-  localparam [2:0] FWD_MEM_INCR = 3'b100;
+  localparam [2:0] FWD_ID          = 3'b000;
+  localparam [2:0] FWD_EX_MEM      = 3'b001;
+  localparam [2:0] FWD_MEM_WB      = 3'b010;
+  localparam [2:0] FWD_EX_MEM_INCR = 3'b011;
+  localparam [2:0] FWD_MEM_WB_INCR = 3'b100;
 
   reg [127:0] ex_mem_result128;
   always @(*) begin
     case (ex_rs_src)
-      FWD_ID:       ex_rs = id_ex_rs;
-      FWD_EX:       ex_rs = ex_mem_result32;
-      FWD_MEM:      ex_rs = wb_result32;
-      FWD_EX_INCR:  ex_rs = ex_mem_incr;
-      FWD_MEM_INCR: ex_rs = mem_wb_incr;
-      default:      ex_rs = 32'd0;
+      FWD_ID:          ex_rs = id_ex_rs;
+      FWD_EX_MEM:      ex_rs = ex_mem_result32;
+      FWD_MEM_WB:      ex_rs = wb_result32;
+      FWD_EX_MEM_INCR: ex_rs = ex_mem_incr;
+      FWD_MEM_WB_INCR: ex_rs = mem_wb_incr;
+      default:         ex_rs = 32'd0;
     endcase
     case (ex_rt_src)
-      FWD_ID:       ex_rt = id_ex_rt;
-      FWD_EX:       ex_rt = ex_mem_result32;
-      FWD_MEM:      ex_rt = wb_result32;
-      FWD_EX_INCR:  ex_rt = ex_mem_incr;
-      FWD_MEM_INCR: ex_rt = mem_wb_incr;
-      default:      ex_rt = 32'd0;
+      FWD_ID:          ex_rt = id_ex_rt;
+      FWD_EX_MEM:      ex_rt = ex_mem_result32;
+      FWD_MEM_WB:      ex_rt = wb_result32;
+      FWD_EX_MEM_INCR: ex_rt = ex_mem_incr;
+      FWD_MEM_WB_INCR: ex_rt = mem_wb_incr;
+      default:         ex_rt = 32'd0;
     endcase
     case (ex_rd_src)
-      FWD_ID:       ex_rd = id_ex_rd;
-      FWD_EX:       ex_rd = ex_mem_result32;
-      FWD_MEM:      ex_rd = wb_result32;
-      FWD_EX_INCR:  ex_rd = ex_mem_incr;
-      FWD_MEM_INCR: ex_rd = mem_wb_incr;
-      default:      ex_rd = 32'd0;
+      FWD_ID:          ex_rd = id_ex_rd;
+      FWD_EX_MEM:      ex_rd = ex_mem_result32;
+      FWD_MEM_WB:      ex_rd = wb_result32;
+      FWD_EX_MEM_INCR: ex_rd = ex_mem_incr;
+      FWD_MEM_WB_INCR: ex_rd = mem_wb_incr;
+      default:         ex_rd = 32'd0;
     endcase
     case (ex_vs_src)
-      FWD_ID:  ex_vs = id_ex_vs;
-      FWD_EX:  ex_vs = ex_mem_result128;
-      FWD_MEM: ex_vs = wb_result128;
-      default: ex_vs = 128'd0;
+      FWD_ID[1:0]:     ex_vs = id_ex_vs;
+      FWD_EX_MEM[1:0]: ex_vs = ex_mem_result128;
+      FWD_MEM_WB[1:0]: ex_vs = wb_result128;
+      default:         ex_vs = 128'd0;
     endcase
     case (ex_vt_src)
-      FWD_ID:  ex_vt = id_ex_vt;
-      FWD_EX:  ex_vt = ex_mem_result128;
-      FWD_MEM: ex_vt = wb_result128;
-      default: ex_vt = 128'd0;
+      FWD_ID[1:0]:     ex_vt = id_ex_vt;
+      FWD_EX_MEM[1:0]: ex_vt = ex_mem_result128;
+      FWD_MEM_WB[1:0]: ex_vt = wb_result128;
+      default:         ex_vt = 128'd0;
     endcase
     case (ex_vd_src)
-      FWD_ID:  ex_vd = id_ex_vd;
-      FWD_EX:  ex_vd = ex_mem_result128;
-      FWD_MEM: ex_vd = wb_result128;
-      default: ex_vd = 128'd0;
+      FWD_ID[1:0]:     ex_vd = id_ex_vd;
+      FWD_EX_MEM[1:0]: ex_vd = ex_mem_result128;
+      FWD_MEM_WB[1:0]: ex_vd = wb_result128;
+      default:         ex_vd = 128'd0;
     endcase
   end
 
@@ -392,7 +394,7 @@ module processor_datapath (
   fast_booth_multiplier32 fbm32 (
       .clk         (clk),
       .rst         (rst),
-      .start       (mul32_start & ~mul32_computing),
+      .start       (mul32_start & ~mul32_computing & ~ex_load_stall),
       .multiplicand(ex_rs),
       .multiplier  (ex_rt),
       .lo          (mul32_result),
@@ -414,7 +416,7 @@ module processor_datapath (
   fast_booth_multiplier128 fbm128 (
       .clk         (clk),
       .rst         (rst),
-      .start       (mul128_start & ~mul128_computing),
+      .start       (mul128_start & ~mul128_computing & ~ex_load_stall),
       .multiplicand(ex_vs),
       .multiplier  (ex_vt),
       .lo          (mul128_result),

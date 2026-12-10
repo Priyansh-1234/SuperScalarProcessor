@@ -12,17 +12,8 @@
 //      * id_branch            : 1 if ID instruction is a conditional branch (bz..bl)
 //      * id_br_type           : ID branch condition code (00: Z, 01: ~Z, 10: ~Z&~N, 11: Z|N)
 //      * id_pc_src            : ID next PC mux select (00: branch/seq, 01: JTA, 10: rs)
-//      * id_reads_rs          : 1 if ID instruction reads scalar rs
-//      * id_reads_rt          : 1 if ID instruction reads scalar rt
-//      * id_reads_rd          : 1 if ID instruction reads scalar rd (mac, cmov*)
-//      * id_reads_vs          : 1 if ID instruction reads vector vs
-//      * id_reads_vt          : 1 if ID instruction reads vector vt
-//      * id_reads_vd          : 1 if ID instruction reads vector vd (macv)
 //      * id_is_ctrl_rs        : 1 if ID control flow reads scalar rs (jr, decj)
 //      * id_is_halt           : 1 if ID instruction is halt
-//      * id_dest32            : ID primary 32-bit destination index
-//      * id_dest128           : ID 128-bit destination index
-//      * id_incr_dest32       : ID auto-increment / decj destination index (rs)
 //      * ex_mac               : EX MAC accumulator select (rd/vd on ALU input1)
 //      * ex_incr_type         : EX post-increment/decrement step (00: +1, 01: +4, 10: +16, 11: -1)
 //      * ex_alu32_src         : EX ALU32 input2 select (00: rt, 01: se_imm, 10: mul32, 11: ze_imm)
@@ -40,16 +31,18 @@
 //      * ex_mem_result32_src  : EX/MEM scalar result select (000: mul32, 001: alu32, 010: cmov, 011: reduction, 100: PC+4)
 //      * ex_mem_result128_src : EX/MEM vector result select (0: mul128, 1: alu128)
 //      * ex_arithmetic        : 1 if EX instruction updates zero/sign flags
-//      * ex_is_load32         : 1 if EX instruction is a scalar load
-//      * ex_is_load128        : 1 if EX instruction is a vector load
+//      * ex_reads_rs          : 1 if EX instruction reads scalar rs
+//      * ex_reads_rt          : 1 if EX instruction reads scalar rt
+//      * ex_reads_rd          : 1 if EX instruction reads scalar rd (mac, cmov*)
+//      * ex_reads_vs          : 1 if EX instruction reads vector vs
+//      * ex_reads_vt          : 1 if EX instruction reads vector vt
+//      * ex_reads_vd          : 1 if EX instruction reads vector vd (macv)
 //      * ex_is_mul32          : 1 if EX instruction is a scalar multiply (mul, mac)
 //      * ex_is_mul128         : 1 if EX instruction is a vector multiply (mulv, macv)
 //      * ex_writes32          : 1 if EX instruction writes a 32-bit register via primary port
-//      * ex_writes128         : 1 if EX instruction writes a 128-bit vector register
 //      * ex_incr_en           : 1 if EX instruction updates rs via incr port
 //      * ex_is_halt           : 1 if EX instruction is halt
 //      * ex_dest32            : EX primary 32-bit destination index
-//      * ex_dest128           : EX 128-bit destination index
 //      * ex_incr_dest32       : EX auto-increment / decj destination index (rs)
 //      * mem_data_ram_en      : MEM data RAM enable
 //      * mem_store_bar_load   : MEM access type (0: store, 1: load)
@@ -84,17 +77,8 @@ module processor_controlpath (
     output wire       id_branch,
     output wire [1:0] id_br_type,
     output wire [1:0] id_pc_src,
-    output wire       id_reads_rs,
-    output wire       id_reads_rt,
-    output wire       id_reads_rd,
-    output wire       id_reads_vs,
-    output wire       id_reads_vt,
-    output wire       id_reads_vd,
     output wire       id_is_ctrl_rs,
     output wire       id_is_halt,
-    output wire [3:0] id_dest32,
-    output wire [1:0] id_dest128,
-    output wire [3:0] id_incr_dest32,
 
     output wire       ex_mac,
     output wire [1:0] ex_incr_type,
@@ -113,16 +97,18 @@ module processor_controlpath (
     output wire [2:0] ex_mem_result32_src,
     output wire       ex_mem_result128_src,
     output wire       ex_arithmetic,
-    output wire       ex_is_load32,
-    output wire       ex_is_load128,
+    output wire       ex_reads_rs,
+    output wire       ex_reads_rt,
+    output wire       ex_reads_rd,
+    output wire       ex_reads_vs,
+    output wire       ex_reads_vt,
+    output wire       ex_reads_vd,
     output wire       ex_is_mul32,
     output wire       ex_is_mul128,
     output wire       ex_writes32,
-    output wire       ex_writes128,
     output wire       ex_incr_en,
     output wire       ex_is_halt,
     output wire [3:0] ex_dest32,
-    output wire [1:0] ex_dest128,
     output wire [3:0] ex_incr_dest32,
 
 
@@ -180,10 +166,19 @@ module processor_controlpath (
   wire       id_wb_write128_en;
   wire       id_wb_result32_src;
   wire       id_wb_result128_src;
+  wire       id_reads_rs;
+  wire       id_reads_rt;
+  wire       id_reads_rd;
+  wire       id_reads_vs;
+  wire       id_reads_vt;
+  wire       id_reads_vd;
   wire       id_is_load32;
   wire       id_is_load128;
   wire       id_is_mul32;
   wire       id_is_mul128;
+  wire [3:0] id_dest32;
+  wire [1:0] id_dest128;
+  wire [3:0] id_incr_dest32;
   inst_decoder id_decoder (
       .inst                (if_id_inst),
       .is_halt             (id_is_halt),
@@ -263,12 +258,10 @@ module processor_controlpath (
   wire [1:0] ex_wb_write_src;
   wire       ex_wb_result32_src;
   wire       ex_wb_result128_src;
-  wire       ex_reads_rs;
-  wire       ex_reads_rt;
-  wire       ex_reads_rd;
-  wire       ex_reads_vs;
-  wire       ex_reads_vt;
-  wire       ex_reads_vd;
+  wire       ex_writes128;
+  wire       ex_is_load32;
+  wire       ex_is_load128;
+  wire [1:0] ex_dest128;
   wire       ex_is_ctrl_rs;
   inst_decoder ex_decoder (
       .inst                (id_ex_inst),
@@ -494,37 +487,37 @@ module processor_controlpath (
       .incr_dest32         (wb_incr_dest32)
   );
 
-  assign id_decj = id_id_decj;
-  assign id_branch = id_id_branch;
-  assign id_br_type = id_id_br_type;
-  assign id_pc_src = id_id_pc_src;
+  assign id_decj              = id_id_decj;
+  assign id_branch            = id_id_branch;
+  assign id_br_type           = id_id_br_type;
+  assign id_pc_src            = id_id_pc_src;
 
-  assign ex_mac = ex_ex_mac;
-  assign ex_incr_type = ex_ex_incr_type;
-  assign ex_alu32_src = ex_ex_alu32_src;
-  assign ex_alu128_src = ex_ex_alu128_src;
-  assign mul32_start = ex_mul32_start;
-  assign mul128_start = ex_mul128_start;
-  assign ex_func_class = ex_ex_func_class;
-  assign ex_add_bar_sub = ex_ex_add_bar_sub;
-  assign ex_logic_func = ex_ex_logic_func;
-  assign ex_shift_src = ex_ex_shift_src;
-  assign ex_shift_func = ex_ex_shift_func;
-  assign ex_reduction = ex_ex_reduction;
-  assign ex_splat_src = ex_ex_splat_src;
-  assign ex_cmov_type = ex_ex_cmov_type;
-  assign ex_mem_result32_src = ex_ex_mem_result32_src;
+  assign ex_mac               = ex_ex_mac;
+  assign ex_incr_type         = ex_ex_incr_type;
+  assign ex_alu32_src         = ex_ex_alu32_src;
+  assign ex_alu128_src        = ex_ex_alu128_src;
+  assign mul32_start          = ex_mul32_start;
+  assign mul128_start         = ex_mul128_start;
+  assign ex_func_class        = ex_ex_func_class;
+  assign ex_add_bar_sub       = ex_ex_add_bar_sub;
+  assign ex_logic_func        = ex_ex_logic_func;
+  assign ex_shift_src         = ex_ex_shift_src;
+  assign ex_shift_func        = ex_ex_shift_func;
+  assign ex_reduction         = ex_ex_reduction;
+  assign ex_splat_src         = ex_ex_splat_src;
+  assign ex_cmov_type         = ex_ex_cmov_type;
+  assign ex_mem_result32_src  = ex_ex_mem_result32_src;
   assign ex_mem_result128_src = ex_ex_mem_result128_src;
-  assign ex_arithmetic = ex_ex_arithmetic;
+  assign ex_arithmetic        = ex_ex_arithmetic;
 
-  assign mem_data_ram_en = mem_mem_data_ram_en;
-  assign mem_store_bar_load = mem_mem_store_bar_load;
-  assign mem_load_store_type = mem_mem_load_store_type;
+  assign mem_data_ram_en      = mem_mem_data_ram_en;
+  assign mem_store_bar_load   = mem_mem_store_bar_load;
+  assign mem_load_store_type  = mem_mem_load_store_type;
 
-  assign wb_write_src = wb_wb_write_src;
-  assign wb_incr_en = wb_wb_incr_en;
-  assign wb_write32_en = wb_wb_write32_en;
-  assign wb_write128_en = wb_wb_write128_en;
-  assign wb_result32_src = wb_wb_result32_src;
-  assign wb_result128_src = wb_wb_result128_src;
+  assign wb_write_src         = wb_wb_write_src;
+  assign wb_incr_en           = wb_wb_incr_en;
+  assign wb_write32_en        = wb_wb_write32_en;
+  assign wb_write128_en       = wb_wb_write128_en;
+  assign wb_result32_src      = wb_wb_result32_src;
+  assign wb_result128_src     = wb_wb_result128_src;
 endmodule
