@@ -1,7 +1,7 @@
 // SIMD ALU for 128 bit data (4 lanes of 32 bit data)
 // Made with 4 sub ALUs
 // supports:
-//      * Add, Sub, And, Or, Xor, Nor, Splat
+//      * Add, Sub, And, Or, Xor, Nor, Splat, Valign
 //      * Reds: Reduction with Sum
 //      * Reda: Reduction with And
 //      * Redo: Reduction with Or
@@ -11,7 +11,7 @@
 // @params:
 //      * func_class        : Type of function the ALU has to perform
 //                           - 00: Splat
-//                           - 01: Unassigned
+//                           - 01: Valign
 //                           - 10: Arithmetic
 //                           - 11: Logical
 //      * reduction         : Whether this is reduction instruction
@@ -21,8 +21,8 @@
 //                            - 0: immediate data
 //                            - 1: data from register rs
 //      * rs_data           : data in the rs register
-//      * imm_data          : data available in the immediate register
-//      * shamt             : alignment for valign instruction
+//      * imm_data          : sign-extended immediate data
+//      * shamt             : word alignment (0..3) for valign instruction
 //      * input1            : first input to the ALU
 //      * input2            : second input to the ALU
 //      * result            : result of the ALU

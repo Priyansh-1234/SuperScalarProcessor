@@ -1,11 +1,11 @@
 // A 32 bit Sub ALU for the SIMD ALU
 // Supports
-//      * Splat, Add, Sub, And, Or, Xor, Nor
+//      * Splat, Valign, Add, Sub, And, Or, Xor, Nor
 //
 // @params:
 //      * func_class    : Type of function the ALU has to perform
 //                       - 00: Splat
-//                       - 01: Unassigned
+//                       - 01: Valign
 //                       - 10: Arithmetic
 //                       - 11: Logical
 //      * logic_func    : Type of logic function

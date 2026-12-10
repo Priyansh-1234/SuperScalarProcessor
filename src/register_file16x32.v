@@ -1,21 +1,21 @@
 // Register file module
-// Stores 32 bit values
+// Stores 32 bit values with 3 combinational read ports (with WB -> ID bypass)
+// and 2 synchronous write ports (primary write_en takes priority over incr_en).
 // @params:
-//    * clk         : clock input to the register file. Contents updated and fetched at
-//                    clock cycles
-//    * rst         : reset pin to zero out all the registers
-//    * rs_addr     : The address of register rs specified in instruction
-//    * rt_addr     : The address of register rt specified in instruction
-//    * rd_addr     : The address of register rd specified in instruction
-//    * write_addr  : the registers to be written to
-//    * write_en    : whether to write to the register file or not
-//    * write_data  : the data to be written with
-//    * incr_data   : the incremented data
-//    * incr_addr   : address of the register to be incremented
-//    * incr        : whether to increment or not
-//    * rs_data     : Value of the rs register
-//    * rt_data     : Value of the rt register
-//    * rd_data     : Value of the rd register
+//    * clk         : clock input at which register writes occur
+//    * rst         : asynchronous active-high reset to zero out all registers
+//    * rs_addr     : address of register rs specified in instruction
+//    * rt_addr     : address of register rt specified in instruction
+//    * rd_addr     : address of register rd specified in instruction
+//    * write_addr  : primary destination register address
+//    * write_en    : primary write enable
+//    * write_data  : primary write data
+//    * incr_data   : post-increment / decrement data for auto-increment and decj
+//    * incr_addr   : address of the register to update via incr_data
+//    * incr_en     : write enable for the auto-increment / decj port
+//    * rs_data     : value of the rs register (with WB -> ID bypass)
+//    * rt_data     : value of the rt register (with WB -> ID bypass)
+//    * rd_data     : value of the rd register (with WB -> ID bypass)
 //
 //    The register r0 is hardwired to be always 0
 

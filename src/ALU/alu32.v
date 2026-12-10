@@ -1,4 +1,4 @@
-// 32 bit ALU
+// Combinational 32-bit ALU
 // Supports:
 //      * arithmetic  : add, sub, cmp
 //      * logical     : and, or, xor, nor, not
@@ -6,20 +6,17 @@
 //      * right pad   : lui
 //
 // @params:
-//      * clk         : clock for the flags
-//      * rst         : reset for the flags
-//      * arithmetic  : whether the instruction is arithmetic
 //      * input1      : first input to the ALU
 //      * input2      : second input to the ALU
 //      * shamt       : shift amount
-//      * func_class  : type of ALU function
-//      * add_bar_sub : instrution uses add or subtract
+//      * func_class  : type of ALU function (00: padder, 01: shifter, 10: adder, 11: logic)
+//      * add_bar_sub : instruction uses add (0) or subtract (1)
 //      * logic_func  : logical function
-//      * shift_src   : source for shifting
+//      * shift_src   : source for shifting (0: shamt, 1: input2[4:0])
 //      * shift_func  : type of shift function
 //      * result      : result of the 32 bit ALU
-//      * zero        : zero flag
-//      * sign        : sign flag
+//      * zero        : combinational zero flag derived from adder_result
+//      * sign        : combinational sign flag (MSB of adder_result)
 
 module alu32 (
     //     input  wire               clk,

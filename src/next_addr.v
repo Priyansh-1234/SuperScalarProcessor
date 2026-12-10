@@ -1,3 +1,23 @@
+// Next-address logic for sequential fetch and ID-stage branches/jumps
+// Computes the next PC in IF/ID (handling sequential curr_pc+4, conditional
+// branches, decj rs != 1 loops, JTA jumps, and register jumps) and signals
+// redirect_taken when control flow diverges from curr_pc + 4.
+//
+// @params:
+//      * curr_pc        : current IF-stage program counter
+//      * if_id_pc_plus_4: PC + 4 of the instruction currently in ID
+//      * decj           : 1 if ID instruction is decj (branch when rs != 1)
+//      * branch         : 1 if ID instruction is a conditional branch (bz..bl)
+//      * imm            : 16-bit signed word branch offset
+//      * jta            : 24-bit jump target word address
+//      * rs             : forwarded 32-bit scalar rs value for jr / decj
+//      * br_type        : branch condition code (00: Z, 01: ~Z, 10: ~Z&~N, 11: Z|N)
+//      * pc_src         : next PC source (00: branch/seq, 01: JTA, 10: rs)
+//      * zero           : current ALU zero flag (combinational or latched)
+//      * sign           : current ALU sign flag (combinational or latched)
+//      * next_pc        : selected next program counter
+//      * redirect_taken : 1 when next_pc redirects away from sequential fetch
+
 module next_addr (
     input  wire signed [31:0] curr_pc,
     input  wire        [31:0] if_id_pc_plus_4,

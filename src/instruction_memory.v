@@ -5,8 +5,8 @@
 //      * clk             : clk at which instructions are fetched
 //      * rst             : reset for the instruction register
 //      * inst_addr       : address from where instruction is to be fetched
-//      * stall_if        : stall the IF stage
-//      * stall_id        : stall the ID stage
+//      * stall_if        : stall input for IF stage (currently unused; stall_id gates ROM ena and if_id_pc_plus_4)
+//      * stall_id        : stall the IF/ID stage (holds ROM output, valid bit, and if_id_pc_plus_4)
 //      * flush_if_id     : flush the IF/ID latch
 //      * id_instruction  : instruction fetched
 //      * if_id_pc_plus_4 : pc plus 4 value for IF/ID latch
