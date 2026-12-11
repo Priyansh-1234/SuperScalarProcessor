@@ -20,12 +20,13 @@
 //      * ex_logic_func        : bitwise logic operation select
 //      * ex_shift_src         : 0 for shamt field, 1 for rt[4:0]
 //      * ex_shift_func        : shift operation select
-//      * ex_reduction         : enable vector-to-scalar reduction in ALU128
+//      * ex_reduction         : enable Stage-1 vector-to-scalar reduction in ALU128
 //      * ex_splat_src         : 0 for imm_data, 1 for rs_data in ALU128 splat
 //      * ex_cmov_type         : conditional move condition (00: Z, 01: ~Z, 10: ~Z&~N, 11: Z|N)
-//      * ex_mem_result32_src  : EX/MEM scalar result select (000: mul32, 001: alu32, 010: cmov, 011: reduction, 100: PC+4)
+//      * ex_mem_result32_src  : EX/MEM scalar result select (00: mul32, 01: alu32, 10: cmov, 11: PC+4)
 //      * ex_mem_result128_src : EX/MEM vector result select (0: mul128, 1: alu128)
 //      * ex_arithmetic        : 1 if instruction updates zero/sign flags (add, sub, cmp, addi)
+//      * mem_reduction        : select Stage-2 vector-to-scalar reduction result in MEM stage
 //      * mem_data_ram_en      : enable data memory access
 //      * mem_store_bar_load   : 0 for store, 1 for load
 //      * mem_load_store_type  : access width (00: byte, 01: word, 10: vector)
@@ -41,7 +42,7 @@
 //      * reads_vs             : 1 if instruction reads vector register vs
 //      * reads_vt             : 1 if instruction reads vector register vt
 //      * reads_vd             : 1 if instruction reads vector register vd (macv)
-//      * is_load32            : 1 if instruction is a scalar load (lb, lbi, lw, lwi)
+//      * is_red_load32        : 1 if scalar result settles in MEM (scalar load or vector reduction)
 //      * is_load128           : 1 if instruction is a vector load (lv, lvi)
 //      * is_mul32             : 1 if instruction is a scalar multiply (mul, mac)
 //      * is_mul128            : 1 if instruction is a vector multiply (mulv, macv)
@@ -73,10 +74,11 @@ module inst_decoder (
     output reg       ex_reduction,
     output reg       ex_splat_src,
     output reg [1:0] ex_cmov_type,
-    output reg [2:0] ex_mem_result32_src,
+    output reg [1:0] ex_mem_result32_src,
     output reg       ex_mem_result128_src,
     output reg       ex_arithmetic,
 
+    output reg       mem_reduction,
     output reg       mem_data_ram_en,
     output reg       mem_store_bar_load,
     output reg [1:0] mem_load_store_type,
@@ -94,7 +96,7 @@ module inst_decoder (
     output reg reads_vs,
     output reg reads_vt,
     output reg reads_vd,
-    output reg is_load32,
+    output reg is_red_load32,
     output reg is_load128,
     output reg is_mul32,
     output reg is_mul128,
@@ -150,11 +152,10 @@ module inst_decoder (
   localparam [1:0] LS_VEC           = 2'b10;
   localparam [1:0] INCR_DECJ        = 2'b11;
 
-  localparam [2:0] EX_MUL_RESULT32  = 3'b000;
-  localparam [2:0] EX_ALU_RESULT32  = 3'b001;
-  localparam [2:0] EX_CMOV_RESULT32 = 3'b010;
-  localparam [2:0] EX_RED_RESULT32  = 3'b011;
-  localparam [2:0] EX_PC_RESULT32   = 3'b100;
+  localparam [1:0] EX_MUL_RESULT32  = 2'b00;
+  localparam [1:0] EX_ALU_RESULT32  = 2'b01;
+  localparam [1:0] EX_CMOV_RESULT32 = 2'b10;
+  localparam [1:0] EX_PC_RESULT32   = 2'b11;
 
   localparam       EX_MUL_RESULT128 = 1'b0;
   localparam       EX_ALU_RESULT128 = 1'b1;
@@ -224,51 +225,51 @@ module inst_decoder (
   assign incr_dest32 = rs_addr;
 
   always @(*) begin
-    id_decj = 1'b0;
-    id_branch = 1'b0;
-    id_br_type = 2'b00;
-    id_pc_src = CHOOSE_IMM;
+    id_decj              = 1'b0;
+    id_branch            = 1'b0;
+    id_br_type           = 2'b00;
+    id_pc_src            = CHOOSE_IMM;
 
-    ex_mac = 1'b0;
-    ex_incr_type = 2'b00;
-    ex_alu32_src = 2'b00;
-    ex_alu128_src = 1'b0;
-    mul32_start = 1'b0;
-    mul128_start = 1'b0;
-    ex_func_class = 2'b00;
-    ex_add_bar_sub = 1'b0;
-    ex_logic_func = 3'b000;
-    ex_shift_src = 1'b0;
-    ex_shift_func = 2'b00;
-    ex_reduction = 1'b0;
-    ex_splat_src = 1'b0;
-    ex_cmov_type = 2'b00;
-    ex_mem_result32_src = 3'b000;
+    ex_mac               = 1'b0;
+    ex_incr_type         = 2'b00;
+    ex_alu32_src         = 2'b00;
+    ex_alu128_src        = 1'b0;
+    mul32_start          = 1'b0;
+    mul128_start         = 1'b0;
+    ex_func_class        = 2'b00;
+    ex_add_bar_sub       = 1'b0;
+    ex_logic_func        = 3'b000;
+    ex_shift_src         = 1'b0;
+    ex_shift_func        = 2'b00;
+    ex_reduction         = 1'b0;
+    ex_splat_src         = 1'b0;
+    ex_cmov_type         = 2'b00;
+    ex_mem_result32_src  = 2'b00;
     ex_mem_result128_src = 1'b0;
-    ex_arithmetic = 1'b0;
+    ex_arithmetic        = 1'b0;
 
-    mem_data_ram_en = 1'b0;
-    mem_store_bar_load = 1'b0;
-    mem_load_store_type = 2'b00;
+    mem_data_ram_en      = 1'b0;
+    mem_store_bar_load   = 1'b0;
+    mem_load_store_type  = 2'b00;
 
-    wb_write_src = 2'b00;
-    wb_incr_en = 1'b0;
-    wb_write32_en = 1'b0;
-    wb_write128_en = 1'b0;
-    wb_result32_src = 1'b0;
-    wb_result128_src = 1'b0;
+    wb_write_src         = 2'b00;
+    wb_incr_en           = 1'b0;
+    wb_write32_en        = 1'b0;
+    wb_write128_en       = 1'b0;
+    wb_result32_src      = 1'b0;
+    wb_result128_src     = 1'b0;
 
-    reads_rs = 1'b0;
-    reads_rt = 1'b0;
-    reads_rd = 1'b0;
-    reads_vs = 1'b0;
-    reads_vt = 1'b0;
-    reads_vd = 1'b0;
-    is_load32 = 1'b0;
-    is_load128 = 1'b0;
-    is_mul32 = 1'b0;
-    is_mul128 = 1'b0;
-    is_ctrl_rs = 1'b0;
+    reads_rs             = 1'b0;
+    reads_rt             = 1'b0;
+    reads_rd             = 1'b0;
+    reads_vs             = 1'b0;
+    reads_vt             = 1'b0;
+    reads_vd             = 1'b0;
+    is_red_load32        = 1'b0;
+    is_load128           = 1'b0;
+    is_mul32             = 1'b0;
+    is_mul128            = 1'b0;
+    is_ctrl_rs           = 1'b0;
 
     if (is_r) begin
       dest32  = rd_addr;
@@ -345,15 +346,16 @@ module inst_decoder (
       reads_rs   = 1'b1;
       is_ctrl_rs = 1'b1;
     end else if (is_r_red) begin
-      ex_func_class       = op_low;
-      ex_add_bar_sub      = f_sub;
-      ex_logic_func       = f_logic;
-      ex_reduction        = 1'b1;
-      ex_mem_result32_src = EX_RED_RESULT32;
-      wb_result32_src     = MEM_EX;
-      wb_write_src        = WB_R_TYPE;
-      wb_write32_en       = 1'b1;
-      reads_vs            = 1'b1;
+      ex_func_class   = op_low;
+      ex_add_bar_sub  = f_sub;
+      ex_logic_func   = f_logic;
+      ex_reduction    = 1'b1;
+      mem_reduction   = 1'b1;
+      wb_result32_src = MEM_EX;
+      wb_write_src    = WB_R_TYPE;
+      wb_write32_en   = 1'b1;
+      is_red_load32   = 1'b1;
+      reads_vs        = 1'b1;
     end else if (is_r_cmov) begin
       ex_cmov_type        = op_low;
       ex_mem_result32_src = EX_CMOV_RESULT32;
@@ -419,7 +421,7 @@ module inst_decoder (
       reads_rs            = 1'b1;
       reads_rt            = !mem_is_load && !mem_is_vec;
       reads_vt            = !mem_is_load && mem_is_vec;
-      is_load32           = mem_is_load && !mem_is_vec;
+      is_red_load32       = mem_is_load && !mem_is_vec;
       is_load128          = mem_is_load && mem_is_vec;
     end else if (is_j_branch) begin
       id_branch  = 1'b1;

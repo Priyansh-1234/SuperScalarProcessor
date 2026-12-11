@@ -28,10 +28,10 @@
 //      * ex_logic_func        : EX bitwise logic operation select
 //      * ex_shift_src         : EX shift amount source (0: shamt, 1: rt[4:0])
 //      * ex_shift_func        : EX shift operation select
-//      * ex_reduction         : EX vector-to-scalar reduction enable
+//      * ex_reduction         : EX Stage-1 vector-to-scalar reduction enable
 //      * ex_splat_src         : EX splat source (0: imm_data, 1: rs_data)
 //      * ex_cmov_type         : EX conditional move condition (00: Z, 01: ~Z, 10: ~Z&~N, 11: Z|N)
-//      * ex_mem_result32_src  : EX/MEM scalar result select (000: mul32, 001: alu32, 010: cmov, 011: reduction, 100: PC+4)
+//      * ex_mem_result32_src  : EX/MEM scalar result select (00: mul32, 01: alu32, 10: cmov, 11: PC+4)
 //      * ex_mem_result128_src : EX/MEM vector result select (0: mul128, 1: alu128)
 //      * ex_arithmetic        : 1 if EX instruction updates zero/sign flags
 //      * ex_reads_rs          : 1 if EX instruction reads scalar rs
@@ -47,13 +47,14 @@
 //      * ex_is_halt           : 1 if EX instruction is halt
 //      * ex_dest32            : EX primary 32-bit destination index
 //      * ex_incr_dest32       : EX auto-increment / decj destination index (rs)
+//      * mem_reduction        : MEM Stage-2 vector-to-scalar reduction result select
 //      * mem_data_ram_en      : MEM data RAM enable
 //      * mem_store_bar_load   : MEM access type (0: store, 1: load)
 //      * mem_load_store_type  : MEM access width (00: byte, 01: word, 10: vector)
 //      * mem_writes32         : 1 if MEM instruction writes a 32-bit register via primary port
 //      * mem_writes128        : 1 if MEM instruction writes a 128-bit vector register
 //      * mem_incr_en          : 1 if MEM instruction updates rs via incr port
-//      * mem_is_load32        : 1 if MEM instruction is a scalar load
+//      * mem_is_red_load32    : 1 if MEM scalar result settles in MEM (scalar load or vector reduction)
 //      * mem_is_load128       : 1 if MEM instruction is a vector load
 //      * mem_is_halt          : 1 if MEM instruction is halt
 //      * mem_dest32           : MEM primary 32-bit destination index
@@ -85,60 +86,61 @@ module processor_controlpath (
     output wire       id_is_ctrl_rs,
     output wire       id_is_halt,
 
-    output reg        ex_mac,
-    output reg  [1:0] ex_incr_type,
-    output reg  [1:0] ex_alu32_src,
-    output reg        ex_alu128_src,
-    output reg        mul32_start,
-    output reg        mul128_start,
-    output reg  [1:0] ex_func_class,
-    output reg        ex_add_bar_sub,
-    output reg  [2:0] ex_logic_func,
-    output reg        ex_shift_src,
-    output reg  [1:0] ex_shift_func,
-    output reg        ex_reduction,
-    output reg        ex_splat_src,
-    output reg  [1:0] ex_cmov_type,
-    output reg  [2:0] ex_mem_result32_src,
-    output reg        ex_mem_result128_src,
-    output reg        ex_arithmetic,
-    output reg        ex_reads_rs,
-    output reg        ex_reads_rt,
-    output reg        ex_reads_rd,
-    output reg        ex_reads_vs,
-    output reg        ex_reads_vt,
-    output reg        ex_reads_vd,
-    output reg        ex_is_mul32,
-    output reg        ex_is_mul128,
-    output reg        ex_writes32,
-    output reg        ex_incr_en,
-    output reg        ex_is_halt,
-    output reg  [3:0] ex_dest32,
-    output reg  [3:0] ex_incr_dest32,
+    output reg       ex_mac,
+    output reg [1:0] ex_incr_type,
+    output reg [1:0] ex_alu32_src,
+    output reg       ex_alu128_src,
+    output reg       mul32_start,
+    output reg       mul128_start,
+    output reg [1:0] ex_func_class,
+    output reg       ex_add_bar_sub,
+    output reg [2:0] ex_logic_func,
+    output reg       ex_shift_src,
+    output reg [1:0] ex_shift_func,
+    output reg       ex_reduction,
+    output reg       ex_splat_src,
+    output reg [1:0] ex_cmov_type,
+    output reg [1:0] ex_mem_result32_src,
+    output reg       ex_mem_result128_src,
+    output reg       ex_arithmetic,
+    output reg       ex_reads_rs,
+    output reg       ex_reads_rt,
+    output reg       ex_reads_rd,
+    output reg       ex_reads_vs,
+    output reg       ex_reads_vt,
+    output reg       ex_reads_vd,
+    output reg       ex_is_mul32,
+    output reg       ex_is_mul128,
+    output reg       ex_writes32,
+    output reg       ex_incr_en,
+    output reg       ex_is_halt,
+    output reg [3:0] ex_dest32,
+    output reg [3:0] ex_incr_dest32,
 
-    output reg        mem_data_ram_en,
-    output reg        mem_store_bar_load,
-    output reg  [1:0] mem_load_store_type,
-    output reg        mem_writes32,
-    output reg        mem_writes128,
-    output reg        mem_incr_en,
-    output reg        mem_is_load32,
-    output reg        mem_is_load128,
-    output reg        mem_is_halt,
-    output reg  [3:0] mem_dest32,
-    output reg  [1:0] mem_dest128,
-    output reg  [3:0] mem_incr_dest32,
+    output reg       mem_reduction,
+    output reg       mem_data_ram_en,
+    output reg       mem_store_bar_load,
+    output reg [1:0] mem_load_store_type,
+    output reg       mem_writes32,
+    output reg       mem_writes128,
+    output reg       mem_incr_en,
+    output reg       mem_is_red_load32,
+    output reg       mem_is_load128,
+    output reg       mem_is_halt,
+    output reg [3:0] mem_dest32,
+    output reg [1:0] mem_dest128,
+    output reg [3:0] mem_incr_dest32,
 
-    output reg  [1:0] wb_write_src,
-    output reg        wb_incr_en,
-    output reg        wb_write32_en,
-    output reg        wb_write128_en,
-    output reg        wb_result32_src,
-    output reg        wb_result128_src,
-    output reg        wb_is_halt,
-    output reg  [3:0] wb_dest32,
-    output reg  [1:0] wb_dest128,
-    output reg  [3:0] wb_incr_dest32
+    output reg [1:0] wb_write_src,
+    output reg       wb_incr_en,
+    output reg       wb_write32_en,
+    output reg       wb_write128_en,
+    output reg       wb_result32_src,
+    output reg       wb_result128_src,
+    output reg       wb_is_halt,
+    output reg [3:0] wb_dest32,
+    output reg [1:0] wb_dest128,
+    output reg [3:0] wb_incr_dest32
 );
   wire       id_ex_mac;
   wire [1:0] id_ex_incr_type;
@@ -154,9 +156,10 @@ module processor_controlpath (
   wire       id_ex_reduction;
   wire       id_ex_splat_src;
   wire [1:0] id_ex_cmov_type;
-  wire [2:0] id_ex_mem_result32_src;
+  wire [1:0] id_ex_mem_result32_src;
   wire       id_ex_mem_result128_src;
   wire       id_ex_arithmetic;
+  wire       id_mem_reduction;
   wire       id_mem_data_ram_en;
   wire       id_mem_store_bar_load;
   wire [1:0] id_mem_load_store_type;
@@ -172,7 +175,7 @@ module processor_controlpath (
   wire       id_reads_vs;
   wire       id_reads_vt;
   wire       id_reads_vd;
-  wire       id_is_load32;
+  wire       id_is_red_load32;
   wire       id_is_load128;
   wire       id_is_mul32;
   wire       id_is_mul128;
@@ -204,6 +207,7 @@ module processor_controlpath (
       .ex_mem_result32_src (id_ex_mem_result32_src),
       .ex_mem_result128_src(id_ex_mem_result128_src),
       .ex_arithmetic       (id_ex_arithmetic),
+      .mem_reduction       (id_mem_reduction),
       .mem_data_ram_en     (id_mem_data_ram_en),
       .mem_store_bar_load  (id_mem_store_bar_load),
       .mem_load_store_type (id_mem_load_store_type),
@@ -219,7 +223,7 @@ module processor_controlpath (
       .reads_vs            (id_reads_vs),
       .reads_vt            (id_reads_vt),
       .reads_vd            (id_reads_vd),
-      .is_load32           (id_is_load32),
+      .is_red_load32       (id_is_red_load32),
       .is_load128          (id_is_load128),
       .is_mul32            (id_is_mul32),
       .is_mul128           (id_is_mul128),
@@ -229,11 +233,12 @@ module processor_controlpath (
       .incr_dest32         (id_incr_dest32)
   );
 
+  reg       ex_mem_reduction;
   reg       ex_mem_data_ram_en;
   reg       ex_mem_store_bar_load;
   reg [1:0] ex_mem_load_store_type;
   reg       ex_writes128;
-  reg       ex_is_load32;
+  reg       ex_is_red_load32;
   reg       ex_is_load128;
   reg [1:0] ex_dest128;
   reg [1:0] ex_wb_write_src;
@@ -256,7 +261,7 @@ module processor_controlpath (
       ex_reduction           <= 1'b0;
       ex_splat_src           <= 1'b0;
       ex_cmov_type           <= 2'b00;
-      ex_mem_result32_src    <= 3'b000;
+      ex_mem_result32_src    <= 2'b00;
       ex_mem_result128_src   <= 1'b0;
       ex_arithmetic          <= 1'b0;
       ex_reads_rs            <= 1'b0;
@@ -273,11 +278,12 @@ module processor_controlpath (
       ex_dest32              <= 4'd0;
       ex_incr_dest32         <= 4'd0;
 
+      ex_mem_reduction       <= 1'b0;
       ex_mem_data_ram_en     <= 1'b0;
       ex_mem_store_bar_load  <= 1'b0;
       ex_mem_load_store_type <= 2'b00;
       ex_writes128           <= 1'b0;
-      ex_is_load32           <= 1'b0;
+      ex_is_red_load32       <= 1'b0;
       ex_is_load128          <= 1'b0;
       ex_dest128             <= 2'd0;
       ex_wb_write_src        <= 2'b00;
@@ -315,11 +321,12 @@ module processor_controlpath (
       ex_dest32              <= id_dest32;
       ex_incr_dest32         <= id_incr_dest32;
 
+      ex_mem_reduction       <= id_mem_reduction;
       ex_mem_data_ram_en     <= id_mem_data_ram_en;
       ex_mem_store_bar_load  <= id_mem_store_bar_load;
       ex_mem_load_store_type <= id_mem_load_store_type;
       ex_writes128           <= id_wb_write128_en;
-      ex_is_load32           <= id_is_load32;
+      ex_is_red_load32       <= id_is_red_load32;
       ex_is_load128          <= id_is_load128;
       ex_dest128             <= id_dest128;
       ex_wb_write_src        <= id_wb_write_src;
@@ -334,13 +341,14 @@ module processor_controlpath (
 
   always @(posedge clk or posedge rst) begin
     if (rst || (!stall_mem && stall_ex)) begin
+      mem_reduction        <= 1'b0;
       mem_data_ram_en      <= 1'b0;
       mem_store_bar_load   <= 1'b0;
       mem_load_store_type  <= 2'b00;
       mem_writes32         <= 1'b0;
       mem_writes128        <= 1'b0;
       mem_incr_en          <= 1'b0;
-      mem_is_load32        <= 1'b0;
+      mem_is_red_load32    <= 1'b0;
       mem_is_load128       <= 1'b0;
       mem_is_halt          <= 1'b0;
       mem_dest32           <= 4'd0;
@@ -351,13 +359,14 @@ module processor_controlpath (
       mem_wb_result32_src  <= 1'b0;
       mem_wb_result128_src <= 1'b0;
     end else if (!stall_mem) begin
+      mem_reduction        <= ex_mem_reduction;
       mem_data_ram_en      <= ex_mem_data_ram_en;
       mem_store_bar_load   <= ex_mem_store_bar_load;
       mem_load_store_type  <= ex_mem_load_store_type;
       mem_writes32         <= ex_writes32;
       mem_writes128        <= ex_writes128;
       mem_incr_en          <= ex_incr_en;
-      mem_is_load32        <= ex_is_load32;
+      mem_is_red_load32    <= ex_is_red_load32;
       mem_is_load128       <= ex_is_load128;
       mem_is_halt          <= ex_is_halt;
       mem_dest32           <= ex_dest32;

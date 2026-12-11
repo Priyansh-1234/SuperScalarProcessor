@@ -77,12 +77,13 @@ module processor (
   wire [ 1:0] ex_cmov_type;
 
   wire        stall_ex;
-  wire [ 2:0] ex_mem_result32_src;
+  wire [ 1:0] ex_mem_result32_src;
   wire        ex_mem_result128_src;
   wire        ex_arithmetic;
   wire        zero;
   wire        sign;
 
+  wire        mem_reduction;
   wire        mem_data_ram_en;
   wire        mem_store_bar_load;
   wire [ 1:0] mem_load_store_type;
@@ -109,7 +110,7 @@ module processor (
   wire        mem_writes32;
   wire        mem_writes128;
   wire        mem_incr_en;
-  wire        mem_is_load32;
+  wire        mem_is_red_load32;
   wire        mem_is_load128;
   wire        mem_is_halt;
   wire [ 3:0] mem_dest32;
@@ -178,6 +179,7 @@ module processor (
       .ex_arithmetic       (ex_arithmetic),
       .zero                (zero),
       .sign                (sign),
+      .mem_reduction       (mem_reduction),
       .mem_data_ram_en     (mem_data_ram_en),
       .mem_store_bar_load  (mem_store_bar_load),
       .mem_load_store_type (mem_load_store_type),
@@ -229,13 +231,14 @@ module processor (
       .ex_is_halt          (ex_is_halt),
       .ex_dest32           (ex_dest32),
       .ex_incr_dest32      (ex_incr_dest32),
+      .mem_reduction       (mem_reduction),
       .mem_data_ram_en     (mem_data_ram_en),
       .mem_store_bar_load  (mem_store_bar_load),
       .mem_load_store_type (mem_load_store_type),
       .mem_writes32        (mem_writes32),
       .mem_writes128       (mem_writes128),
       .mem_incr_en         (mem_incr_en),
-      .mem_is_load32       (mem_is_load32),
+      .mem_is_red_load32   (mem_is_red_load32),
       .mem_is_load128      (mem_is_load128),
       .mem_is_halt         (mem_is_halt),
       .mem_dest32          (mem_dest32),
@@ -254,60 +257,60 @@ module processor (
   );
 
   hazard_unit hu (
-      .clk            (clk),
-      .rst            (sys_rst),
-      .redirect_taken (redirect_taken),
-      .mul32_done     (mul32_done),
-      .mul128_done    (mul128_done),
-      .id_rs_addr     (id_rs_addr),
-      .ex_rs_addr     (ex_rs_addr),
-      .ex_rt_addr     (ex_rt_addr),
-      .ex_rd_addr     (ex_rd_addr),
-      .id_is_ctrl_rs  (id_is_ctrl_rs),
-      .id_is_halt     (id_is_halt),
-      .ex_reads_rs    (ex_reads_rs),
-      .ex_reads_rt    (ex_reads_rt),
-      .ex_reads_rd    (ex_reads_rd),
-      .ex_reads_vs    (ex_reads_vs),
-      .ex_reads_vt    (ex_reads_vt),
-      .ex_reads_vd    (ex_reads_vd),
-      .ex_writes32    (ex_writes32),
-      .ex_incr_en     (ex_incr_en),
-      .ex_dest32      (ex_dest32),
-      .ex_incr_dest32 (ex_incr_dest32),
-      .ex_is_mul32    (ex_is_mul32),
-      .ex_is_mul128   (ex_is_mul128),
-      .ex_is_halt     (ex_is_halt),
-      .mem_writes32   (mem_writes32),
-      .mem_writes128  (mem_writes128),
-      .mem_incr_en    (mem_incr_en),
-      .mem_is_load32  (mem_is_load32),
-      .mem_is_load128 (mem_is_load128),
-      .mem_dest32     (mem_dest32),
-      .mem_dest128    (mem_dest128),
-      .mem_incr_dest32(mem_incr_dest32),
-      .mem_is_halt    (mem_is_halt),
-      .wb_write32_en  (wb_write32_en),
-      .wb_write128_en (wb_write128_en),
-      .wb_incr_en     (wb_incr_en),
-      .wb_dest32      (wb_dest32),
-      .wb_dest128     (wb_dest128),
-      .wb_incr_dest32 (wb_incr_dest32),
-      .wb_is_halt     (wb_is_halt),
-      .pc_en          (pc_en),
-      .flush_if_id    (flush_if_id),
-      .stall_if       (stall_if),
-      .stall_id       (stall_id),
-      .stall_ex       (stall_ex),
-      .ex_load_stall  (ex_load_stall),
-      .stall_mem      (stall_mem),
-      .id_rs_src      (id_rs_src),
-      .ex_rs_src      (ex_rs_src),
-      .ex_rt_src      (ex_rt_src),
-      .ex_rd_src      (ex_rd_src),
-      .ex_vs_src      (ex_vs_src),
-      .ex_vt_src      (ex_vt_src),
-      .ex_vd_src      (ex_vd_src),
-      .halt           (halt)
+      .clk              (clk),
+      .rst              (sys_rst),
+      .redirect_taken   (redirect_taken),
+      .mul32_done       (mul32_done),
+      .mul128_done      (mul128_done),
+      .id_rs_addr       (id_rs_addr),
+      .ex_rs_addr       (ex_rs_addr),
+      .ex_rt_addr       (ex_rt_addr),
+      .ex_rd_addr       (ex_rd_addr),
+      .id_is_ctrl_rs    (id_is_ctrl_rs),
+      .id_is_halt       (id_is_halt),
+      .ex_reads_rs      (ex_reads_rs),
+      .ex_reads_rt      (ex_reads_rt),
+      .ex_reads_rd      (ex_reads_rd),
+      .ex_reads_vs      (ex_reads_vs),
+      .ex_reads_vt      (ex_reads_vt),
+      .ex_reads_vd      (ex_reads_vd),
+      .ex_writes32      (ex_writes32),
+      .ex_incr_en       (ex_incr_en),
+      .ex_dest32        (ex_dest32),
+      .ex_incr_dest32   (ex_incr_dest32),
+      .ex_is_mul32      (ex_is_mul32),
+      .ex_is_mul128     (ex_is_mul128),
+      .ex_is_halt       (ex_is_halt),
+      .mem_writes32     (mem_writes32),
+      .mem_writes128    (mem_writes128),
+      .mem_incr_en      (mem_incr_en),
+      .mem_is_red_load32(mem_is_red_load32),
+      .mem_is_load128   (mem_is_load128),
+      .mem_dest32       (mem_dest32),
+      .mem_dest128      (mem_dest128),
+      .mem_incr_dest32  (mem_incr_dest32),
+      .mem_is_halt      (mem_is_halt),
+      .wb_write32_en    (wb_write32_en),
+      .wb_write128_en   (wb_write128_en),
+      .wb_incr_en       (wb_incr_en),
+      .wb_dest32        (wb_dest32),
+      .wb_dest128       (wb_dest128),
+      .wb_incr_dest32   (wb_incr_dest32),
+      .wb_is_halt       (wb_is_halt),
+      .pc_en            (pc_en),
+      .flush_if_id      (flush_if_id),
+      .stall_if         (stall_if),
+      .stall_id         (stall_id),
+      .stall_ex         (stall_ex),
+      .ex_load_stall    (ex_load_stall),
+      .stall_mem        (stall_mem),
+      .id_rs_src        (id_rs_src),
+      .ex_rs_src        (ex_rs_src),
+      .ex_rt_src        (ex_rt_src),
+      .ex_rd_src        (ex_rd_src),
+      .ex_vs_src        (ex_vs_src),
+      .ex_vt_src        (ex_vt_src),
+      .ex_vd_src        (ex_vd_src),
+      .halt             (halt)
   );
 endmodule

@@ -49,15 +49,16 @@
 //      * ex_logic_func       : bitwise logic operation select
 //      * ex_shift_src        : 0 for shamt field, 1 for rt[4:0]
 //      * ex_shift_func       : shift operation select
-//      * ex_reduction        : enable vector-to-scalar reduction in ALU128
+//      * ex_reduction        : enable Stage-1 vector-to-scalar reduction in ALU128
 //      * ex_splat_src        : 0 for imm_data, 1 for rs_data in ALU128 splat
 //      * ex_cmov_type        : conditional move condition (00: Z, 01: ~Z, 10: ~Z&~N, 11: Z|N)
-//      * stall_ex            : hold ID/EX (updating operands from forwarding) and bubble EX/MEM
-//      * ex_mem_result32_src : EX/MEM scalar result select (000: mul32, 001: alu32, 010: cmov, 011: reduction, 100: PC+4)
+//      * stall_ex            : hold ID/EX and ALU128 reduction latch (updating forwarded operands), bubble EX/MEM
+//      * ex_mem_result32_src : EX/MEM scalar result select (00: mul32, 01: alu32, 10: cmov, 11: PC+4)
 //      * ex_mem_result128_src: EX/MEM vector result select (0: mul128, 1: alu128)
 //      * ex_arithmetic       : update zero/sign flags from EX ALU32 and forward combinational flags
 //      * zero                : active zero flag (EX ALU32 if ex_arithmetic, else latched ex_mem_zero_reg)
 //      * sign                : active sign flag (EX ALU32 if ex_arithmetic, else latched ex_mem_sign_reg)
+//      * mem_reduction       : select ALU128 Stage-2 reduction result over EX/MEM scalar result into MEM/WB
 //      * mem_data_ram_en     : enable data memory access in MEM stage
 //      * mem_store_bar_load  : 0 for store, 1 for load
 //      * mem_load_store_type : access width (00: byte, 01: word, 10: vector)
@@ -127,12 +128,13 @@ module processor_datapath (
     input wire [1:0] ex_cmov_type,
 
     input  wire       stall_ex,
-    input  wire [2:0] ex_mem_result32_src,
+    input  wire [1:0] ex_mem_result32_src,
     input  wire       ex_mem_result128_src,
     input  wire       ex_arithmetic,
     output wire       zero,
     output wire       sign,
 
+    input wire       mem_reduction,
     input wire       mem_data_ram_en,
     input wire       mem_store_bar_load,
     input wire [1:0] mem_load_store_type,
@@ -252,10 +254,10 @@ module processor_datapath (
       .vd_data   (vd_data)
   );
 
-  wire [31:0] if_id_ze_imm = {16'd0, if_id_imm};
+  wire [31:0] if_id_ze_imm = {16'd0, id_imm};
   wire [31:0] if_id_se_imm;
   sign_extender se (
-      .imm(if_id_imm),
+      .imm(id_imm),
       .result(if_id_se_imm)
   );
 
@@ -486,14 +488,17 @@ module processor_datapath (
   wire [127:0] alu128_result;
   wire [ 31:0] alu128_reduction_result;
   alu128 a128 (
+      .clk             (clk),
+      .rst             (rst),
+      .stall_ex        (stall_ex),
       .func_class      (ex_func_class),
-      .reduction       (ex_reduction),
+      .ex_reduction    (ex_reduction),
       .logic_func      (ex_logic_func[1:0]),
       .add_bar_sub     (ex_add_bar_sub),
       .splat_src       (ex_splat_src),
       .rs_data         (ex_rs),
       .imm_data        (id_ex_imm),
-      .shamt           (id_ex_shamt),
+      .shamt           (id_ex_shamt[1:0]),
       .input1          (alu128_input1),
       .input2          (alu128_input2),
       .result          (alu128_result),
@@ -516,30 +521,29 @@ module processor_datapath (
   end
 
   reg cmov_cond;
+  reg ex_mem_zero_reg;
+  reg ex_mem_sign_reg;
   localparam [1:0] MOV_ZERO         = 2'b00;
   localparam [1:0] MOV_NON_ZERO     = 2'b01;
   localparam [1:0] MOV_GREATER      = 2'b10;
   localparam [1:0] MOV_LESSER_EQUAL = 2'b11;
   always @(*) begin
     case (ex_cmov_type)
-      MOV_ZERO:         cmov_cond = zero;
-      MOV_NON_ZERO:     cmov_cond = ~zero;
-      MOV_GREATER:      cmov_cond = ~zero & ~sign;
-      MOV_LESSER_EQUAL: cmov_cond = zero | sign;
+      MOV_ZERO:         cmov_cond = ex_mem_zero_reg;
+      MOV_NON_ZERO:     cmov_cond = ~ex_mem_zero_reg;
+      MOV_GREATER:      cmov_cond = ~ex_mem_zero_reg & ~ex_mem_sign_reg;
+      MOV_LESSER_EQUAL: cmov_cond = ex_mem_zero_reg | ex_mem_sign_reg;
       default:          cmov_cond = 1'b0;
     endcase
   end
 
   reg [ 31:0] ex_mem_data32;
   reg [127:0] ex_mem_data128;
-  reg         ex_mem_zero_reg;
-  reg         ex_mem_sign_reg;
 
-  localparam [2:0] EX_MUL_RESULT32  = 3'b000;
-  localparam [2:0] EX_ALU_RESULT32  = 3'b001;
-  localparam [2:0] EX_CMOV_RESULT32 = 3'b010;
-  localparam [2:0] EX_RED_RESULT32  = 3'b011;
-  localparam [2:0] EX_PC_RESULT32   = 3'b100;
+  localparam [1:0] EX_MUL_RESULT32  = 2'b00;
+  localparam [1:0] EX_ALU_RESULT32  = 2'b01;
+  localparam [1:0] EX_CMOV_RESULT32 = 2'b10;
+  localparam [1:0] EX_PC_RESULT32   = 2'b11;
   localparam       EX_MUL_RESULT128 = 1'b0;
   localparam       EX_ALU_RESULT128 = 1'b1;
   always @(posedge clk or posedge rst) begin
@@ -549,24 +553,17 @@ module processor_datapath (
       ex_mem_data32    <= 32'd0;
       ex_mem_data128   <= 32'd0;
       ex_mem_incr      <= 32'd0;
-      if (rst) begin
-        ex_mem_zero_reg <= 1'b0;
-        ex_mem_sign_reg <= 1'b0;
-      end
     end else if (stall_mem) begin
       ex_mem_result32  <= ex_mem_result32;
       ex_mem_result128 <= ex_mem_result128;
       ex_mem_data32    <= ex_mem_data32;
       ex_mem_data128   <= ex_mem_data128;
       ex_mem_incr      <= ex_mem_incr;
-      ex_mem_zero_reg  <= ex_mem_zero_reg;
-      ex_mem_sign_reg  <= ex_mem_sign_reg;
     end else begin
       case (ex_mem_result32_src)
         EX_MUL_RESULT32:  ex_mem_result32 <= mul32_result;
         EX_ALU_RESULT32:  ex_mem_result32 <= alu32_result;
         EX_CMOV_RESULT32: ex_mem_result32 <= cmov_cond ? ex_rs : ex_rd;
-        EX_RED_RESULT32:  ex_mem_result32 <= alu128_reduction_result;
         EX_PC_RESULT32:   ex_mem_result32 <= id_ex_pc_plus_4;
         default:          ex_mem_result32 <= 32'd0;
       endcase
@@ -579,10 +576,16 @@ module processor_datapath (
       ex_mem_data32  <= ex_rt;
       ex_mem_data128 <= ex_vt;
       ex_mem_incr    <= ex_incr_result;
-      if (!stall_ex && ex_arithmetic) begin
-        ex_mem_zero_reg <= zero_flag;
-        ex_mem_sign_reg <= sign_flag;
-      end
+    end
+  end
+
+  always @(posedge clk or posedge rst) begin
+    if (rst) begin
+      ex_mem_zero_reg <= 1'b0;
+      ex_mem_sign_reg <= 1'b0;
+    end else if (!stall_mem && !stall_ex && ex_arithmetic) begin
+      ex_mem_zero_reg <= zero_flag;
+      ex_mem_sign_reg <= sign_flag;
     end
   end
 
@@ -607,6 +610,7 @@ module processor_datapath (
 
   localparam MEM_EX  = 1'b0;
   localparam MEM_RAM = 1'b1;
+
   reg [ 31:0] mem_wb_alu_result32;
   reg [127:0] mem_wb_alu_result128;
   always @(posedge clk or posedge rst) begin
@@ -615,7 +619,7 @@ module processor_datapath (
       mem_wb_alu_result128 <= 128'd0;
       mem_wb_incr          <= 32'd0;
     end else begin
-      mem_wb_alu_result32  <= ex_mem_result32;
+      mem_wb_alu_result32  <= mem_reduction ? alu128_reduction_result : ex_mem_result32;
       mem_wb_alu_result128 <= ex_mem_result128;
       mem_wb_incr          <= ex_mem_incr;
     end

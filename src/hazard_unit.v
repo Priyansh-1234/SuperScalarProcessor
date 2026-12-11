@@ -1,7 +1,7 @@
 // Pipeline hazard detection, forwarding control, stall cascade, and sticky halt unit
 // Resolves ID-stage control-rs hazards (jr, decj) and EX-stage scalar/vector
 // data hazards with forwarding priority EX/MEM > EX/MEM_incr > MEM/WB > MEM/WB_incr
-// (excluding scalar r0, preserving writable vector v0). Coordinates load-use stalls,
+// (excluding scalar r0, preserving writable vector v0). Coordinates load/reduction-use stalls,
 // multi-cycle Booth multiplier stalls, IF/ID flushes, stall cascade (mem > ex > id > if),
 // and sticky halt assertion once halt completes WB.
 //
@@ -33,8 +33,8 @@
 //      * mem_writes32   : 1 if MEM instruction writes scalar primary register
 //      * mem_writes128  : 1 if MEM instruction writes vector register
 //      * mem_incr_en    : 1 if MEM instruction updates rs via incr port
-//      * mem_is_load32  : 1 if MEM instruction is a scalar load
-//      * mem_is_load128 : 1 if MEM instruction is a vector load
+//      * mem_is_red_load32 : 1 if MEM instruction settles scalar result in MEM (load or reduction)
+//      * mem_is_load128    : 1 if MEM instruction is a vector load
 //      * mem_dest32     : MEM primary 32-bit destination index
 //      * mem_dest128    : MEM 128-bit destination index
 //      * mem_incr_dest32: MEM auto-increment / decj destination index (rs)
@@ -51,7 +51,7 @@
 //      * stall_if       : stall IF stage (PC freeze)
 //      * stall_id       : stall IF/ID stage and bubble ID/EX when !stall_ex
 //      * stall_ex       : stall ID/EX and bubble EX/MEM
-//      * ex_load_stall  : 1 when EX waits 1 cycle on a MEM load (gates mul start)
+//      * ex_load_stall     : 1 when EX waits 1 cycle on a MEM load or Stage-2 reduction (gates mul start)
 //      * stall_mem      : stall MEM/WB while halted
 //      * id_rs_src      : ID scalar rs forwarding select (000: RF, 001: EX/MEM, 010: WB, 011: EX/MEM incr, 100: MEM/WB incr)
 //      * ex_rs_src      : EX scalar rs forwarding select (000: ID/EX, 001: EX/MEM, 010: WB, 011: EX/MEM incr, 100: MEM/WB incr)
@@ -94,7 +94,7 @@ module hazard_unit (
     input wire       mem_writes32,
     input wire       mem_writes128,
     input wire       mem_incr_en,
-    input wire       mem_is_load32,
+    input wire       mem_is_red_load32,
     input wire       mem_is_load128,
     input wire [3:0] mem_dest32,
     input wire [1:0] mem_dest128,
@@ -151,7 +151,7 @@ module hazard_unit (
       end else if (ex_incr_en && ex_incr_dest32 == id_rs_addr) begin
         id_ctrl_stall = 1'b1;
       end else if (mem_writes32 && mem_dest32 == id_rs_addr) begin
-        if (mem_is_load32) begin
+        if (mem_is_red_load32) begin
           id_ctrl_stall = 1'b1;
         end else begin
           id_rs_src = ID_EX_MEM;
@@ -181,7 +181,7 @@ module hazard_unit (
 
     if (ex_reads_rs && ex_rs_addr != 4'd0) begin
       if (mem_writes32 && mem_dest32 == ex_rs_addr) begin
-        if (mem_is_load32) begin
+        if (mem_is_red_load32) begin
           ex_load_stall = 1'b1;
         end else begin
           ex_rs_src = FWD_EX_MEM;
@@ -197,7 +197,7 @@ module hazard_unit (
 
     if (ex_reads_rt && ex_rt_addr != 4'd0) begin
       if (mem_writes32 && mem_dest32 == ex_rt_addr) begin
-        if (mem_is_load32) begin
+        if (mem_is_red_load32) begin
           ex_load_stall = 1'b1;
         end else begin
           ex_rt_src = FWD_EX_MEM;
@@ -213,7 +213,7 @@ module hazard_unit (
 
     if (ex_reads_rd && ex_rd_addr != 4'd0) begin
       if (mem_writes32 && mem_dest32 == ex_rd_addr) begin
-        if (mem_is_load32) begin
+        if (mem_is_red_load32) begin
           ex_load_stall = 1'b1;
         end else begin
           ex_rd_src = FWD_EX_MEM;

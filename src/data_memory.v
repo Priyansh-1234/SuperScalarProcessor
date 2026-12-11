@@ -2,10 +2,10 @@
 // Uses the block memory with true dual port RAM
 // Port A:
 //      Width: 128 bits for vector reads / writes
-//      Depth: 16384
+//      Depth: 1024
 // Port B:
 //      Width: 32 bits for word and byte reads / writes
-//      Depth: 65536
+//      Depth: 4096
 //
 //  The bytes are stored in little endian format inside a word
 //  so for word 0: it is stored as byte 0 byte 1 byte 2 byte 3
@@ -48,8 +48,8 @@ module data_memory (
 
   reg  [15:0] wea;
   reg  [ 3:0] web;
-  wire [13:0] addra = data_addr[17:4];
-  wire [15:0] addrb = data_addr[17:2];
+  wire [ 9:0] addra = data_addr[13:4];
+  wire [11:0] addrb = data_addr[13:2];
   reg  [31:0] aligned_scalar_input;
 
   wire        ena = !stall_mem && data_ram_en && (load_store_type == 2'b10);
