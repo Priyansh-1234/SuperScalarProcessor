@@ -10,14 +10,14 @@
 //      * pc_en               : enable PC update
 //      * if_id_inst          : instruction word in ID stage (from IF/ID ROM)
 //      * redirect_taken      : 1 when ID-stage branch/jump redirects PC from curr_pc + 4
-//      * id_rs_src           : ID-stage rs forwarding mux select (000: RF, 001: EX/MEM, 010: WB, 011: EX/MEM incr, 100: MEM/WB incr)
+//      * id_rs_src           : ID-stage rs forwarding mux select (00: RF w/ WB bypass, 01: EX/MEM, 11: EX/MEM incr)
 //      * id_decj             : 1 if ID instruction is decj
 //      * id_branch           : 1 if ID instruction is a conditional branch (bz..bl)
 //      * id_br_type          : branch condition code (00: Z, 01: ~Z, 10: ~Z&~N, 11: Z|N)
 //      * id_pc_src           : next PC mux select (00: branch/seq, 01: JTA, 10: rs)
 //      * stall_if            : stall IF stage (passed to instruction_memory)
 //      * stall_id            : stall IF/ID stage and inject bubble into ID/EX when !stall_ex
-//      * flush_if_id         : flush IF/ID instruction to NOP when not stalled
+//      * flush_if_id         : flush IF/ID opcode to NOP when not stalled
 //      * wb_dest32           : WB primary 32-bit register write index
 //      * wb_dest128          : WB 128-bit vector register write index
 //      * wb_incr_dest32      : WB auto-increment / decj register write index
@@ -74,7 +74,7 @@ module processor_datapath (
 
     output wire [31:0] if_id_inst,
     output wire        redirect_taken,
-    input  wire [ 2:0] id_rs_src,
+    input  wire [ 1:0] id_rs_src,
     input  wire        id_decj,
     input  wire        id_branch,
     input  wire [ 1:0] id_br_type,
@@ -165,21 +165,34 @@ module processor_datapath (
   reg  [ 31:0] ex_mem_incr;
   reg  [ 31:0] mem_wb_incr;
   reg  [ 31:0] wb_result32;
-  reg  [ 31:0] id_rs;
 
-  localparam [2:0] ID_NORMAL      = 3'b000;
-  localparam [2:0] ID_EX_MEM      = 3'b001;
-  localparam [2:0] ID_MEM_WB      = 3'b010;
-  localparam [2:0] ID_EX_MEM_INCR = 3'b011;
-  localparam [2:0] ID_MEM_WB_INCR = 3'b100;
+  wire         rs_data_neq1 = rs_data != 32'd1;
+  wire         ex_mem_result32_neq1 = ex_mem_result32 != 32'd1;
+  wire         ex_mem_incr_neq1 = ex_mem_incr != 32'd1;
+
+  reg          id_rs_neq1;
+  reg  [ 31:0] id_rs;
+  localparam [1:0] ID_NORMAL      = 2'b00;
+  localparam [1:0] ID_EX_MEM      = 2'b01;
+  localparam [1:0] ID_EX_MEM_INCR = 2'b11;
   always @(*) begin
     case (id_rs_src)
-      ID_NORMAL:      id_rs = rs_data;
-      ID_EX_MEM:      id_rs = ex_mem_result32;
-      ID_MEM_WB:      id_rs = wb_result32;
-      ID_EX_MEM_INCR: id_rs = ex_mem_incr;
-      ID_MEM_WB_INCR: id_rs = mem_wb_incr;
-      default:        id_rs = 32'd0;
+      ID_NORMAL: begin
+        id_rs      = rs_data;
+        id_rs_neq1 = rs_data_neq1;
+      end
+      ID_EX_MEM: begin
+        id_rs      = ex_mem_result32;
+        id_rs_neq1 = ex_mem_result32_neq1;
+      end
+      ID_EX_MEM_INCR: begin
+        id_rs      = ex_mem_incr;
+        id_rs_neq1 = ex_mem_incr_neq1;
+      end
+      default: begin
+        id_rs      = 32'd0;
+        id_rs_neq1 = 1'b0;
+      end
     endcase
   end
 
@@ -195,6 +208,7 @@ module processor_datapath (
       .imm            (id_imm),
       .jta            (id_jta),
       .rs             (id_rs),
+      .rs_neq1(id_rs_neq1),
       .br_type        (id_br_type),
       .pc_src         (id_pc_src),
       .zero           (zero),

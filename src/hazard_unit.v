@@ -53,7 +53,7 @@
 //      * stall_ex       : stall ID/EX and bubble EX/MEM
 //      * ex_load_stall     : 1 when EX waits 1 cycle on a MEM load or Stage-2 reduction (gates mul start)
 //      * stall_mem      : stall MEM/WB while halted
-//      * id_rs_src      : ID scalar rs forwarding select (000: RF, 001: EX/MEM, 010: WB, 011: EX/MEM incr, 100: MEM/WB incr)
+//      * id_rs_src      : ID scalar rs forwarding select (00: RF w/ WB bypass, 01: EX/MEM, 11: EX/MEM incr)
 //      * ex_rs_src      : EX scalar rs forwarding select (000: ID/EX, 001: EX/MEM, 010: WB, 011: EX/MEM incr, 100: MEM/WB incr)
 //      * ex_rt_src      : EX scalar rt forwarding select (same encoding as ex_rs_src)
 //      * ex_rd_src      : EX scalar rd forwarding select (same encoding as ex_rs_src)
@@ -74,8 +74,8 @@ module hazard_unit (
     input wire [3:0] ex_rt_addr,
     input wire [3:0] ex_rd_addr,
 
-    input wire       id_is_ctrl_rs,
-    input wire       id_is_halt,
+    input wire id_is_ctrl_rs,
+    input wire id_is_halt,
 
     input wire       ex_reads_rs,
     input wire       ex_reads_rt,
@@ -116,7 +116,7 @@ module hazard_unit (
     output wire       stall_ex,
     output reg        ex_load_stall,
     output wire       stall_mem,
-    output reg  [2:0] id_rs_src,
+    output reg  [1:0] id_rs_src,
     output reg  [2:0] ex_rs_src,
     output reg  [2:0] ex_rt_src,
     output reg  [2:0] ex_rd_src,
@@ -127,11 +127,9 @@ module hazard_unit (
 );
 
 
-  localparam [2:0] ID_NORMAL       = 3'b000;
-  localparam [2:0] ID_EX_MEM       = 3'b001;
-  localparam [2:0] ID_MEM_WB       = 3'b010;
-  localparam [2:0] ID_EX_MEM_INCR  = 3'b011;
-  localparam [2:0] ID_MEM_WB_INCR  = 3'b100;
+  localparam [1:0] ID_NORMAL       = 2'b00;
+  localparam [1:0] ID_EX_MEM       = 2'b01;
+  localparam [1:0] ID_EX_MEM_INCR  = 2'b11;
 
   localparam [2:0] FWD_ID          = 3'b000;
   localparam [2:0] FWD_EX_MEM      = 3'b001;
@@ -139,29 +137,25 @@ module hazard_unit (
   localparam [2:0] FWD_EX_MEM_INCR = 3'b011;
   localparam [2:0] FWD_MEM_WB_INCR = 3'b100;
 
-  // Forwarding rs to ID stage
   reg id_ctrl_stall;
   always @(*) begin
-    id_rs_src = ID_NORMAL;
     id_ctrl_stall = 1'b0;
-
     if (id_is_ctrl_rs && id_rs_addr != 4'd0) begin
-      if (ex_writes32 && ex_dest32 == id_rs_addr) begin
-        id_ctrl_stall = 1'b1;
-      end else if (ex_incr_en && ex_incr_dest32 == id_rs_addr) begin
-        id_ctrl_stall = 1'b1;
-      end else if (mem_writes32 && mem_dest32 == id_rs_addr) begin
-        if (mem_is_red_load32) begin
-          id_ctrl_stall = 1'b1;
-        end else begin
-          id_rs_src = ID_EX_MEM;
-        end
+      id_ctrl_stall =
+        (ex_writes32 && ex_dest32 == id_rs_addr) ||
+        (ex_incr_en && ex_incr_dest32 == id_rs_addr) ||
+        (mem_writes32 && mem_dest32 == id_rs_addr && mem_is_red_load32);
+    end
+  end
+
+  // Forwarding rs to ID stage
+  always @(*) begin
+    id_rs_src = ID_NORMAL;
+    if (id_rs_addr != 4'd0) begin
+      if (mem_writes32 && mem_dest32 == id_rs_addr && !mem_is_red_load32) begin
+        id_rs_src = ID_EX_MEM;
       end else if (mem_incr_en && mem_incr_dest32 == id_rs_addr) begin
         id_rs_src = ID_EX_MEM_INCR;
-      end else if (wb_write32_en && wb_dest32 == id_rs_addr) begin
-        id_rs_src = ID_MEM_WB;
-      end else if (wb_incr_en && wb_incr_dest32 == id_rs_addr) begin
-        id_rs_src = ID_MEM_WB_INCR;
       end
     end
   end

@@ -7,8 +7,8 @@
 //      * inst_addr       : address from where instruction is to be fetched
 //      * stall_if        : stall input for IF stage (currently unused; stall_id gates ROM ena and if_id_pc_plus_4)
 //      * stall_id        : stall the IF/ID stage (holds ROM output, valid bit, and if_id_pc_plus_4)
-//      * flush_if_id     : flush the IF/ID latch
-//      * id_instruction  : instruction fetched
+//      * flush_if_id     : clear if_id_valid (forces id_instruction[31:24] opcode to NOP 8'hC0)
+//      * id_instruction  : fetched instruction (opcode masked to 8'hC0 NOP when !if_id_valid)
 //      * if_id_pc_plus_4 : pc plus 4 value for IF/ID latch
 
 module instruction_memory (
@@ -44,7 +44,7 @@ module instruction_memory (
   );
   localparam [31:0] NOP_INST = 32'hC0000000;
 
-  assign id_instruction = if_id_valid ? instruction_wire : NOP_INST;
+  assign id_instruction = {if_id_valid ? instruction_wire[31:24] : 8'hC0, instruction_wire[23:0]};
 
   always @(posedge clk or posedge rst) begin
     if (rst) begin

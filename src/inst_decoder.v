@@ -248,6 +248,7 @@ module inst_decoder (
     ex_mem_result128_src = 1'b0;
     ex_arithmetic        = 1'b0;
 
+    mem_reduction        = 1'b0;
     mem_data_ram_en      = 1'b0;
     mem_store_bar_load   = 1'b0;
     mem_load_store_type  = 2'b00;

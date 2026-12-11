@@ -12,14 +12,22 @@ module processor (
     input  wire rst,
     output wire halt
 );
+  wire sys_clk;
   wire sys_rst;
+  wire locked;
+  clocking_wizard clk_wiz (
+      .clk_in1 (clk),
+      .clk_out1(sys_clk),
+      .locked  (locked)
+  );
+
   (* ASYNC_REG = "TRUE" *) reg [1:0] sync_rst_chain;
 
-  always @(posedge clk or posedge rst) begin
+  always @(posedge sys_clk or posedge rst) begin
     if (rst) begin
       sync_rst_chain <= 2'b11;
     end else begin
-      sync_rst_chain <= {sync_rst_chain[0], 1'b0};
+      sync_rst_chain <= {sync_rst_chain[0], ~locked};
     end
   end
 
@@ -29,7 +37,7 @@ module processor (
 
   wire [31:0] if_id_inst;
   wire        redirect_taken;
-  wire [ 2:0] id_rs_src;
+  wire [ 1:0] id_rs_src;
   wire        id_decj;
   wire        id_branch;
   wire [ 1:0] id_br_type;
@@ -126,7 +134,7 @@ module processor (
   wire [ 3:0] ex_rt_addr;
   wire [ 3:0] ex_rd_addr;
   processor_datapath datapath (
-      .clk                 (clk),
+      .clk                 (sys_clk),
       .rst                 (sys_rst),
       .pc_en               (pc_en),
       .if_id_inst          (if_id_inst),
@@ -189,7 +197,7 @@ module processor (
   );
 
   processor_controlpath controlpath (
-      .clk                 (clk),
+      .clk                 (sys_clk),
       .rst                 (sys_rst),
       .id_inst             (if_id_inst),
       .stall_id            (stall_id),
@@ -257,7 +265,7 @@ module processor (
   );
 
   hazard_unit hu (
-      .clk              (clk),
+      .clk              (sys_clk),
       .rst              (sys_rst),
       .redirect_taken   (redirect_taken),
       .mul32_done       (mul32_done),
