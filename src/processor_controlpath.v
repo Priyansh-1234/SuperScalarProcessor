@@ -1,13 +1,16 @@
-// Combinational per-stage control path for the pipelined RISC / SIMD processor
-// Instantiates four inst_decoder modules (ID, EX, MEM, WB) so each pipeline stage
-// decodes its own instruction word independently, exporting stage-aligned datapath
-// controls and cross-stage hazard metadata (valid enables, flags, and destinations).
+// Pipelined single-decode control path for the 5-stage RISC / SIMD processor
+// Instantiates a single inst_decoder in ID and pipelines control and hazard
+// metadata through synchronous ID/EX, EX/MEM, and MEM/WB control registers,
+// clearing downstream stages to 0 (matching NOP_INST) on reset or stall bubbles
+// while dropping signals once they pass their last consuming stage.
 //
 // @params:
-//      * if_id_inst           : instruction word in ID stage
-//      * id_ex_inst           : instruction word in EX stage
-//      * ex_mem_inst          : instruction word in MEM stage
-//      * mem_wb_inst          : instruction word in WB stage
+//      * clk                  : system clock
+//      * rst                  : active-high asynchronous reset
+//      * id_inst              : instruction word in ID stage (NOP_INST on flush)
+//      * stall_id             : ID stage stall; bubbles ID/EX when !stall_ex
+//      * stall_ex             : EX stage stall; holds EX controls and bubbles EX/MEM when !stall_mem
+//      * stall_mem            : MEM stage stall; holds MEM controls and bubbles MEM/WB
 //      * id_decj              : 1 if ID instruction is decj
 //      * id_branch            : 1 if ID instruction is a conditional branch (bz..bl)
 //      * id_br_type           : ID branch condition code (00: Z, 01: ~Z, 10: ~Z&~N, 11: Z|N)
@@ -68,10 +71,12 @@
 //      * wb_incr_dest32       : WB auto-increment / decj destination index (rs)
 
 module processor_controlpath (
-    input wire [31:0] if_id_inst,
-    input wire [31:0] id_ex_inst,
-    input wire [31:0] ex_mem_inst,
-    input wire [31:0] mem_wb_inst,
+    input wire        clk,
+    input wire        rst,
+    input wire [31:0] id_inst,
+    input wire        stall_id,
+    input wire        stall_ex,
+    input wire        stall_mem,
 
     output wire       id_decj,
     output wire       id_branch,
@@ -80,66 +85,61 @@ module processor_controlpath (
     output wire       id_is_ctrl_rs,
     output wire       id_is_halt,
 
-    output wire       ex_mac,
-    output wire [1:0] ex_incr_type,
-    output wire [1:0] ex_alu32_src,
-    output wire       ex_alu128_src,
-    output wire       mul32_start,
-    output wire       mul128_start,
-    output wire [1:0] ex_func_class,
-    output wire       ex_add_bar_sub,
-    output wire [2:0] ex_logic_func,
-    output wire       ex_shift_src,
-    output wire [1:0] ex_shift_func,
-    output wire       ex_reduction,
-    output wire       ex_splat_src,
-    output wire [1:0] ex_cmov_type,
-    output wire [2:0] ex_mem_result32_src,
-    output wire       ex_mem_result128_src,
-    output wire       ex_arithmetic,
-    output wire       ex_reads_rs,
-    output wire       ex_reads_rt,
-    output wire       ex_reads_rd,
-    output wire       ex_reads_vs,
-    output wire       ex_reads_vt,
-    output wire       ex_reads_vd,
-    output wire       ex_is_mul32,
-    output wire       ex_is_mul128,
-    output wire       ex_writes32,
-    output wire       ex_incr_en,
-    output wire       ex_is_halt,
-    output wire [3:0] ex_dest32,
-    output wire [3:0] ex_incr_dest32,
+    output reg        ex_mac,
+    output reg  [1:0] ex_incr_type,
+    output reg  [1:0] ex_alu32_src,
+    output reg        ex_alu128_src,
+    output reg        mul32_start,
+    output reg        mul128_start,
+    output reg  [1:0] ex_func_class,
+    output reg        ex_add_bar_sub,
+    output reg  [2:0] ex_logic_func,
+    output reg        ex_shift_src,
+    output reg  [1:0] ex_shift_func,
+    output reg        ex_reduction,
+    output reg        ex_splat_src,
+    output reg  [1:0] ex_cmov_type,
+    output reg  [2:0] ex_mem_result32_src,
+    output reg        ex_mem_result128_src,
+    output reg        ex_arithmetic,
+    output reg        ex_reads_rs,
+    output reg        ex_reads_rt,
+    output reg        ex_reads_rd,
+    output reg        ex_reads_vs,
+    output reg        ex_reads_vt,
+    output reg        ex_reads_vd,
+    output reg        ex_is_mul32,
+    output reg        ex_is_mul128,
+    output reg        ex_writes32,
+    output reg        ex_incr_en,
+    output reg        ex_is_halt,
+    output reg  [3:0] ex_dest32,
+    output reg  [3:0] ex_incr_dest32,
 
+    output reg        mem_data_ram_en,
+    output reg        mem_store_bar_load,
+    output reg  [1:0] mem_load_store_type,
+    output reg        mem_writes32,
+    output reg        mem_writes128,
+    output reg        mem_incr_en,
+    output reg        mem_is_load32,
+    output reg        mem_is_load128,
+    output reg        mem_is_halt,
+    output reg  [3:0] mem_dest32,
+    output reg  [1:0] mem_dest128,
+    output reg  [3:0] mem_incr_dest32,
 
-    output wire       mem_data_ram_en,
-    output wire       mem_store_bar_load,
-    output wire [1:0] mem_load_store_type,
-    output wire       mem_writes32,
-    output wire       mem_writes128,
-    output wire       mem_incr_en,
-    output wire       mem_is_load32,
-    output wire       mem_is_load128,
-    output wire       mem_is_halt,
-    output wire [3:0] mem_dest32,
-    output wire [1:0] mem_dest128,
-    output wire [3:0] mem_incr_dest32,
-
-    output wire [1:0] wb_write_src,
-    output wire       wb_incr_en,
-    output wire       wb_write32_en,
-    output wire       wb_write128_en,
-    output wire       wb_result32_src,
-    output wire       wb_result128_src,
-    output wire       wb_is_halt,
-    output wire [3:0] wb_dest32,
-    output wire [1:0] wb_dest128,
-    output wire [3:0] wb_incr_dest32
+    output reg  [1:0] wb_write_src,
+    output reg        wb_incr_en,
+    output reg        wb_write32_en,
+    output reg        wb_write128_en,
+    output reg        wb_result32_src,
+    output reg        wb_result128_src,
+    output reg        wb_is_halt,
+    output reg  [3:0] wb_dest32,
+    output reg  [1:0] wb_dest128,
+    output reg  [3:0] wb_incr_dest32
 );
-  wire       id_id_decj;
-  wire       id_id_branch;
-  wire [1:0] id_id_br_type;
-  wire [1:0] id_id_pc_src;
   wire       id_ex_mac;
   wire [1:0] id_ex_incr_type;
   wire [1:0] id_ex_alu32_src;
@@ -179,13 +179,14 @@ module processor_controlpath (
   wire [3:0] id_dest32;
   wire [1:0] id_dest128;
   wire [3:0] id_incr_dest32;
+
   inst_decoder id_decoder (
-      .inst                (if_id_inst),
+      .inst                (id_inst),
       .is_halt             (id_is_halt),
-      .id_decj             (id_id_decj),
-      .id_branch           (id_id_branch),
-      .id_br_type          (id_id_br_type),
-      .id_pc_src           (id_id_pc_src),
+      .id_decj             (id_decj),
+      .id_branch           (id_branch),
+      .id_br_type          (id_br_type),
+      .id_pc_src           (id_pc_src),
       .ex_mac              (id_ex_mac),
       .ex_incr_type        (id_ex_incr_type),
       .ex_alu32_src        (id_ex_alu32_src),
@@ -228,296 +229,170 @@ module processor_controlpath (
       .incr_dest32         (id_incr_dest32)
   );
 
-  wire       ex_id_decj;
-  wire       ex_id_branch;
-  wire [1:0] ex_id_br_type;
-  wire [1:0] ex_id_pc_src;
-  wire       ex_ex_mac;
-  wire [1:0] ex_ex_incr_type;
-  wire [1:0] ex_ex_alu32_src;
-  wire       ex_ex_alu128_src;
-  wire       ex_mul32_start;
-  wire       ex_mul128_start;
-  wire [1:0] ex_ex_func_class;
-  wire       ex_ex_add_bar_sub;
-  wire [2:0] ex_ex_logic_func;
-  wire       ex_ex_shift_src;
-  wire [1:0] ex_ex_shift_func;
-  wire       ex_ex_reduction;
-  wire       ex_ex_splat_src;
-  wire [1:0] ex_ex_cmov_type;
-  wire [2:0] ex_ex_mem_result32_src;
-  wire       ex_ex_mem_result128_src;
-  wire       ex_ex_arithmetic;
+  reg       ex_mem_data_ram_en;
+  reg       ex_mem_store_bar_load;
+  reg [1:0] ex_mem_load_store_type;
+  reg       ex_writes128;
+  reg       ex_is_load32;
+  reg       ex_is_load128;
+  reg [1:0] ex_dest128;
+  reg [1:0] ex_wb_write_src;
+  reg       ex_wb_result32_src;
+  reg       ex_wb_result128_src;
 
+  always @(posedge clk or posedge rst) begin
+    if (rst || (!stall_ex && stall_id)) begin
+      ex_mac                 <= 1'b0;
+      ex_incr_type           <= 2'b00;
+      ex_alu32_src           <= 2'b00;
+      ex_alu128_src          <= 1'b0;
+      mul32_start            <= 1'b0;
+      mul128_start           <= 1'b0;
+      ex_func_class          <= 2'b00;
+      ex_add_bar_sub         <= 1'b0;
+      ex_logic_func          <= 3'b000;
+      ex_shift_src           <= 1'b0;
+      ex_shift_func          <= 2'b00;
+      ex_reduction           <= 1'b0;
+      ex_splat_src           <= 1'b0;
+      ex_cmov_type           <= 2'b00;
+      ex_mem_result32_src    <= 3'b000;
+      ex_mem_result128_src   <= 1'b0;
+      ex_arithmetic          <= 1'b0;
+      ex_reads_rs            <= 1'b0;
+      ex_reads_rt            <= 1'b0;
+      ex_reads_rd            <= 1'b0;
+      ex_reads_vs            <= 1'b0;
+      ex_reads_vt            <= 1'b0;
+      ex_reads_vd            <= 1'b0;
+      ex_is_mul32            <= 1'b0;
+      ex_is_mul128           <= 1'b0;
+      ex_writes32            <= 1'b0;
+      ex_incr_en             <= 1'b0;
+      ex_is_halt             <= 1'b0;
+      ex_dest32              <= 4'd0;
+      ex_incr_dest32         <= 4'd0;
 
-  wire       ex_mem_data_ram_en;
-  wire       ex_mem_store_bar_load;
-  wire [1:0] ex_mem_load_store_type;
+      ex_mem_data_ram_en     <= 1'b0;
+      ex_mem_store_bar_load  <= 1'b0;
+      ex_mem_load_store_type <= 2'b00;
+      ex_writes128           <= 1'b0;
+      ex_is_load32           <= 1'b0;
+      ex_is_load128          <= 1'b0;
+      ex_dest128             <= 2'd0;
+      ex_wb_write_src        <= 2'b00;
+      ex_wb_result32_src     <= 1'b0;
+      ex_wb_result128_src    <= 1'b0;
+    end else if (!stall_ex) begin
+      ex_mac                 <= id_ex_mac;
+      ex_incr_type           <= id_ex_incr_type;
+      ex_alu32_src           <= id_ex_alu32_src;
+      ex_alu128_src          <= id_ex_alu128_src;
+      mul32_start            <= id_mul32_start;
+      mul128_start           <= id_mul128_start;
+      ex_func_class          <= id_ex_func_class;
+      ex_add_bar_sub         <= id_ex_add_bar_sub;
+      ex_logic_func          <= id_ex_logic_func;
+      ex_shift_src           <= id_ex_shift_src;
+      ex_shift_func          <= id_ex_shift_func;
+      ex_reduction           <= id_ex_reduction;
+      ex_splat_src           <= id_ex_splat_src;
+      ex_cmov_type           <= id_ex_cmov_type;
+      ex_mem_result32_src    <= id_ex_mem_result32_src;
+      ex_mem_result128_src   <= id_ex_mem_result128_src;
+      ex_arithmetic          <= id_ex_arithmetic;
+      ex_reads_rs            <= id_reads_rs;
+      ex_reads_rt            <= id_reads_rt;
+      ex_reads_rd            <= id_reads_rd;
+      ex_reads_vs            <= id_reads_vs;
+      ex_reads_vt            <= id_reads_vt;
+      ex_reads_vd            <= id_reads_vd;
+      ex_is_mul32            <= id_is_mul32;
+      ex_is_mul128           <= id_is_mul128;
+      ex_writes32            <= id_wb_write32_en;
+      ex_incr_en             <= id_wb_incr_en;
+      ex_is_halt             <= id_is_halt;
+      ex_dest32              <= id_dest32;
+      ex_incr_dest32         <= id_incr_dest32;
 
-  wire [1:0] ex_wb_write_src;
-  wire       ex_wb_result32_src;
-  wire       ex_wb_result128_src;
-  wire       ex_writes128;
-  wire       ex_is_load32;
-  wire       ex_is_load128;
-  wire [1:0] ex_dest128;
-  wire       ex_is_ctrl_rs;
-  inst_decoder ex_decoder (
-      .inst                (id_ex_inst),
-      .is_halt             (ex_is_halt),
-      .id_decj             (ex_id_decj),
-      .id_branch           (ex_id_branch),
-      .id_br_type          (ex_id_br_type),
-      .id_pc_src           (ex_id_pc_src),
-      .ex_mac              (ex_ex_mac),
-      .ex_incr_type        (ex_ex_incr_type),
-      .ex_alu32_src        (ex_ex_alu32_src),
-      .ex_alu128_src       (ex_ex_alu128_src),
-      .mul32_start         (ex_mul32_start),
-      .mul128_start        (ex_mul128_start),
-      .ex_func_class       (ex_ex_func_class),
-      .ex_add_bar_sub      (ex_ex_add_bar_sub),
-      .ex_logic_func       (ex_ex_logic_func),
-      .ex_shift_src        (ex_ex_shift_src),
-      .ex_shift_func       (ex_ex_shift_func),
-      .ex_reduction        (ex_ex_reduction),
-      .ex_splat_src        (ex_ex_splat_src),
-      .ex_cmov_type        (ex_ex_cmov_type),
-      .ex_mem_result32_src (ex_ex_mem_result32_src),
-      .ex_mem_result128_src(ex_ex_mem_result128_src),
-      .ex_arithmetic       (ex_ex_arithmetic),
-      .mem_data_ram_en     (ex_mem_data_ram_en),
-      .mem_store_bar_load  (ex_mem_store_bar_load),
-      .mem_load_store_type (ex_mem_load_store_type),
-      .wb_write_src        (ex_wb_write_src),
-      .wb_incr_en          (ex_incr_en),
-      .wb_write32_en       (ex_writes32),
-      .wb_write128_en      (ex_writes128),
-      .wb_result32_src     (ex_wb_result32_src),
-      .wb_result128_src    (ex_wb_result128_src),
-      .reads_rs            (ex_reads_rs),
-      .reads_rt            (ex_reads_rt),
-      .reads_rd            (ex_reads_rd),
-      .reads_vs            (ex_reads_vs),
-      .reads_vt            (ex_reads_vt),
-      .reads_vd            (ex_reads_vd),
-      .is_load32           (ex_is_load32),
-      .is_load128          (ex_is_load128),
-      .is_mul32            (ex_is_mul32),
-      .is_mul128           (ex_is_mul128),
-      .is_ctrl_rs          (ex_is_ctrl_rs),
-      .dest32              (ex_dest32),
-      .dest128             (ex_dest128),
-      .incr_dest32         (ex_incr_dest32)
-  );
+      ex_mem_data_ram_en     <= id_mem_data_ram_en;
+      ex_mem_store_bar_load  <= id_mem_store_bar_load;
+      ex_mem_load_store_type <= id_mem_load_store_type;
+      ex_writes128           <= id_wb_write128_en;
+      ex_is_load32           <= id_is_load32;
+      ex_is_load128          <= id_is_load128;
+      ex_dest128             <= id_dest128;
+      ex_wb_write_src        <= id_wb_write_src;
+      ex_wb_result32_src     <= id_wb_result32_src;
+      ex_wb_result128_src    <= id_wb_result128_src;
+    end
+  end
 
-  wire       mem_id_decj;
-  wire       mem_id_branch;
-  wire [1:0] mem_id_br_type;
-  wire [1:0] mem_id_pc_src;
-  wire       mem_ex_mac;
-  wire [1:0] mem_ex_incr_type;
-  wire [1:0] mem_ex_alu32_src;
-  wire       mem_ex_alu128_src;
-  wire       mem_mul32_start;
-  wire       mem_mul128_start;
-  wire [1:0] mem_ex_func_class;
-  wire       mem_ex_add_bar_sub;
-  wire [2:0] mem_ex_logic_func;
-  wire       mem_ex_shift_src;
-  wire [1:0] mem_ex_shift_func;
-  wire       mem_ex_reduction;
-  wire       mem_ex_splat_src;
-  wire [1:0] mem_ex_cmov_type;
-  wire [2:0] mem_ex_mem_result32_src;
-  wire       mem_ex_mem_result128_src;
-  wire       mem_ex_arithmetic;
-  wire       mem_mem_data_ram_en;
-  wire       mem_mem_store_bar_load;
-  wire [1:0] mem_mem_load_store_type;
-  wire [1:0] mem_wb_write_src;
-  wire       mem_wb_result32_src;
-  wire       mem_wb_result128_src;
-  wire       mem_reads_rs;
-  wire       mem_reads_rt;
-  wire       mem_reads_rd;
-  wire       mem_reads_vs;
-  wire       mem_reads_vt;
-  wire       mem_reads_vd;
-  wire       mem_is_mul32;
-  wire       mem_is_mul128;
-  wire       mem_is_ctrl_rs;
-  inst_decoder mem_decoder (
-      .inst                (ex_mem_inst),
-      .is_halt             (mem_is_halt),
-      .id_decj             (mem_id_decj),
-      .id_branch           (mem_id_branch),
-      .id_br_type          (mem_id_br_type),
-      .id_pc_src           (mem_id_pc_src),
-      .ex_mac              (mem_ex_mac),
-      .ex_incr_type        (mem_ex_incr_type),
-      .ex_alu32_src        (mem_ex_alu32_src),
-      .ex_alu128_src       (mem_ex_alu128_src),
-      .mul32_start         (mem_mul32_start),
-      .mul128_start        (mem_mul128_start),
-      .ex_func_class       (mem_ex_func_class),
-      .ex_add_bar_sub      (mem_ex_add_bar_sub),
-      .ex_logic_func       (mem_ex_logic_func),
-      .ex_shift_src        (mem_ex_shift_src),
-      .ex_shift_func       (mem_ex_shift_func),
-      .ex_reduction        (mem_ex_reduction),
-      .ex_splat_src        (mem_ex_splat_src),
-      .ex_cmov_type        (mem_ex_cmov_type),
-      .ex_mem_result32_src (mem_ex_mem_result32_src),
-      .ex_mem_result128_src(mem_ex_mem_result128_src),
-      .ex_arithmetic       (mem_ex_arithmetic),
-      .mem_data_ram_en     (mem_mem_data_ram_en),
-      .mem_store_bar_load  (mem_mem_store_bar_load),
-      .mem_load_store_type (mem_mem_load_store_type),
-      .wb_write_src        (mem_wb_write_src),
-      .wb_incr_en          (mem_incr_en),
-      .wb_write32_en       (mem_writes32),
-      .wb_write128_en      (mem_writes128),
-      .wb_result32_src     (mem_wb_result32_src),
-      .wb_result128_src    (mem_wb_result128_src),
-      .reads_rs            (mem_reads_rs),
-      .reads_rt            (mem_reads_rt),
-      .reads_rd            (mem_reads_rd),
-      .reads_vs            (mem_reads_vs),
-      .reads_vt            (mem_reads_vt),
-      .reads_vd            (mem_reads_vd),
-      .is_load32           (mem_is_load32),
-      .is_load128          (mem_is_load128),
-      .is_mul32            (mem_is_mul32),
-      .is_mul128           (mem_is_mul128),
-      .is_ctrl_rs          (mem_is_ctrl_rs),
-      .dest32              (mem_dest32),
-      .dest128             (mem_dest128),
-      .incr_dest32         (mem_incr_dest32)
-  );
+  reg [1:0] mem_wb_write_src;
+  reg       mem_wb_result32_src;
+  reg       mem_wb_result128_src;
 
-  wire       wb_id_decj;
-  wire       wb_id_branch;
-  wire [1:0] wb_id_br_type;
-  wire [1:0] wb_id_pc_src;
-  wire       wb_ex_mac;
-  wire [1:0] wb_ex_incr_type;
-  wire [1:0] wb_ex_alu32_src;
-  wire       wb_ex_alu128_src;
-  wire       wb_mul32_start;
-  wire       wb_mul128_start;
-  wire [1:0] wb_ex_func_class;
-  wire       wb_ex_add_bar_sub;
-  wire [2:0] wb_ex_logic_func;
-  wire       wb_ex_shift_src;
-  wire [1:0] wb_ex_shift_func;
-  wire       wb_ex_reduction;
-  wire       wb_ex_splat_src;
-  wire [1:0] wb_ex_cmov_type;
-  wire [2:0] wb_ex_mem_result32_src;
-  wire       wb_ex_mem_result128_src;
-  wire       wb_ex_arithmetic;
-  wire       wb_mem_data_ram_en;
-  wire       wb_mem_store_bar_load;
-  wire [1:0] wb_mem_load_store_type;
-  wire [1:0] wb_wb_write_src;
-  wire       wb_wb_incr_en;
-  wire       wb_wb_write32_en;
-  wire       wb_wb_write128_en;
-  wire       wb_wb_result32_src;
-  wire       wb_wb_result128_src;
-  wire       wb_reads_rs;
-  wire       wb_reads_rt;
-  wire       wb_reads_rd;
-  wire       wb_reads_vs;
-  wire       wb_reads_vt;
-  wire       wb_reads_vd;
-  wire       wb_is_load32;
-  wire       wb_is_load128;
-  wire       wb_is_mul32;
-  wire       wb_is_mul128;
-  wire       wb_is_ctrl_rs;
-  inst_decoder wb_decoder (
-      .inst                (mem_wb_inst),
-      .is_halt             (wb_is_halt),
-      .id_decj             (wb_id_decj),
-      .id_branch           (wb_id_branch),
-      .id_br_type          (wb_id_br_type),
-      .id_pc_src           (wb_id_pc_src),
-      .ex_mac              (wb_ex_mac),
-      .ex_incr_type        (wb_ex_incr_type),
-      .ex_alu32_src        (wb_ex_alu32_src),
-      .ex_alu128_src       (wb_ex_alu128_src),
-      .mul32_start         (wb_mul32_start),
-      .mul128_start        (wb_mul128_start),
-      .ex_func_class       (wb_ex_func_class),
-      .ex_add_bar_sub      (wb_ex_add_bar_sub),
-      .ex_logic_func       (wb_ex_logic_func),
-      .ex_shift_src        (wb_ex_shift_src),
-      .ex_shift_func       (wb_ex_shift_func),
-      .ex_reduction        (wb_ex_reduction),
-      .ex_splat_src        (wb_ex_splat_src),
-      .ex_cmov_type        (wb_ex_cmov_type),
-      .ex_mem_result32_src (wb_ex_mem_result32_src),
-      .ex_mem_result128_src(wb_ex_mem_result128_src),
-      .ex_arithmetic       (wb_ex_arithmetic),
-      .mem_data_ram_en     (wb_mem_data_ram_en),
-      .mem_store_bar_load  (wb_mem_store_bar_load),
-      .mem_load_store_type (wb_mem_load_store_type),
-      .wb_write_src        (wb_wb_write_src),
-      .wb_incr_en          (wb_wb_incr_en),
-      .wb_write32_en       (wb_wb_write32_en),
-      .wb_write128_en      (wb_wb_write128_en),
-      .wb_result32_src     (wb_wb_result32_src),
-      .wb_result128_src    (wb_wb_result128_src),
-      .reads_rs            (wb_reads_rs),
-      .reads_rt            (wb_reads_rt),
-      .reads_rd            (wb_reads_rd),
-      .reads_vs            (wb_reads_vs),
-      .reads_vt            (wb_reads_vt),
-      .reads_vd            (wb_reads_vd),
-      .is_load32           (wb_is_load32),
-      .is_load128          (wb_is_load128),
-      .is_mul32            (wb_is_mul32),
-      .is_mul128           (wb_is_mul128),
-      .is_ctrl_rs          (wb_is_ctrl_rs),
-      .dest32              (wb_dest32),
-      .dest128             (wb_dest128),
-      .incr_dest32         (wb_incr_dest32)
-  );
+  always @(posedge clk or posedge rst) begin
+    if (rst || (!stall_mem && stall_ex)) begin
+      mem_data_ram_en      <= 1'b0;
+      mem_store_bar_load   <= 1'b0;
+      mem_load_store_type  <= 2'b00;
+      mem_writes32         <= 1'b0;
+      mem_writes128        <= 1'b0;
+      mem_incr_en          <= 1'b0;
+      mem_is_load32        <= 1'b0;
+      mem_is_load128       <= 1'b0;
+      mem_is_halt          <= 1'b0;
+      mem_dest32           <= 4'd0;
+      mem_dest128          <= 2'd0;
+      mem_incr_dest32      <= 4'd0;
 
-  assign id_decj              = id_id_decj;
-  assign id_branch            = id_id_branch;
-  assign id_br_type           = id_id_br_type;
-  assign id_pc_src            = id_id_pc_src;
+      mem_wb_write_src     <= 2'b00;
+      mem_wb_result32_src  <= 1'b0;
+      mem_wb_result128_src <= 1'b0;
+    end else if (!stall_mem) begin
+      mem_data_ram_en      <= ex_mem_data_ram_en;
+      mem_store_bar_load   <= ex_mem_store_bar_load;
+      mem_load_store_type  <= ex_mem_load_store_type;
+      mem_writes32         <= ex_writes32;
+      mem_writes128        <= ex_writes128;
+      mem_incr_en          <= ex_incr_en;
+      mem_is_load32        <= ex_is_load32;
+      mem_is_load128       <= ex_is_load128;
+      mem_is_halt          <= ex_is_halt;
+      mem_dest32           <= ex_dest32;
+      mem_dest128          <= ex_dest128;
+      mem_incr_dest32      <= ex_incr_dest32;
 
-  assign ex_mac               = ex_ex_mac;
-  assign ex_incr_type         = ex_ex_incr_type;
-  assign ex_alu32_src         = ex_ex_alu32_src;
-  assign ex_alu128_src        = ex_ex_alu128_src;
-  assign mul32_start          = ex_mul32_start;
-  assign mul128_start         = ex_mul128_start;
-  assign ex_func_class        = ex_ex_func_class;
-  assign ex_add_bar_sub       = ex_ex_add_bar_sub;
-  assign ex_logic_func        = ex_ex_logic_func;
-  assign ex_shift_src         = ex_ex_shift_src;
-  assign ex_shift_func        = ex_ex_shift_func;
-  assign ex_reduction         = ex_ex_reduction;
-  assign ex_splat_src         = ex_ex_splat_src;
-  assign ex_cmov_type         = ex_ex_cmov_type;
-  assign ex_mem_result32_src  = ex_ex_mem_result32_src;
-  assign ex_mem_result128_src = ex_ex_mem_result128_src;
-  assign ex_arithmetic        = ex_ex_arithmetic;
+      mem_wb_write_src     <= ex_wb_write_src;
+      mem_wb_result32_src  <= ex_wb_result32_src;
+      mem_wb_result128_src <= ex_wb_result128_src;
+    end
+  end
 
-  assign mem_data_ram_en      = mem_mem_data_ram_en;
-  assign mem_store_bar_load   = mem_mem_store_bar_load;
-  assign mem_load_store_type  = mem_mem_load_store_type;
-
-  assign wb_write_src         = wb_wb_write_src;
-  assign wb_incr_en           = wb_wb_incr_en;
-  assign wb_write32_en        = wb_wb_write32_en;
-  assign wb_write128_en       = wb_wb_write128_en;
-  assign wb_result32_src      = wb_wb_result32_src;
-  assign wb_result128_src     = wb_wb_result128_src;
+  always @(posedge clk or posedge rst) begin
+    if (rst || stall_mem) begin
+      wb_write_src     <= 2'b00;
+      wb_incr_en       <= 1'b0;
+      wb_write32_en    <= 1'b0;
+      wb_write128_en   <= 1'b0;
+      wb_result32_src  <= 1'b0;
+      wb_result128_src <= 1'b0;
+      wb_is_halt       <= 1'b0;
+      wb_dest32        <= 4'd0;
+      wb_dest128       <= 2'd0;
+      wb_incr_dest32   <= 4'd0;
+    end else begin
+      wb_write_src     <= mem_wb_write_src;
+      wb_incr_en       <= mem_incr_en;
+      wb_write32_en    <= mem_writes32;
+      wb_write128_en   <= mem_writes128;
+      wb_result32_src  <= mem_wb_result32_src;
+      wb_result128_src <= mem_wb_result128_src;
+      wb_is_halt       <= mem_is_halt;
+      wb_dest32        <= mem_dest32;
+      wb_dest128       <= mem_dest128;
+      wb_incr_dest32   <= mem_incr_dest32;
+    end
+  end
 endmodule

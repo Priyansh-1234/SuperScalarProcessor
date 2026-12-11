@@ -18,12 +18,16 @@
 //      * stall_if            : stall IF stage (passed to instruction_memory)
 //      * stall_id            : stall IF/ID stage and inject bubble into ID/EX when !stall_ex
 //      * flush_if_id         : flush IF/ID instruction to NOP when not stalled
-//      * wb_write_src        : WB primary destination selector (00: rd, 01: rt, 10: r15)
+//      * wb_dest32           : WB primary 32-bit register write index
+//      * wb_dest128          : WB 128-bit vector register write index
+//      * wb_incr_dest32      : WB auto-increment / decj register write index
 //      * ex_incr_type        : EX post-increment/decrement step (00: +1, 01: +4, 10: +16, 11: -1)
 //      * wb_incr_en          : write enable for WB auto-increment / decj rf32 port
 //      * wb_write32_en       : primary write enable for 16x32 scalar register file
 //      * wb_write128_en      : write enable for 4x128 vector register file
-//      * id_ex_inst          : latched instruction word in EX stage
+//      * ex_rs_addr          : latched EX-stage rs register index
+//      * ex_rt_addr          : latched EX-stage rt register index
+//      * ex_rd_addr          : latched EX-stage rd register index
 //      * ex_mac              : select rd/vd on ALU input1 port for MAC accumulation
 //      * ex_alu32_src        : ALU32 input2 select (00: rt, 01: se_imm, 10: mul32, 11: ze_imm)
 //      * ex_alu128_src       : ALU128 input2 select (0: vt, 1: mul128)
@@ -48,7 +52,6 @@
 //      * ex_reduction        : enable vector-to-scalar reduction in ALU128
 //      * ex_splat_src        : 0 for imm_data, 1 for rs_data in ALU128 splat
 //      * ex_cmov_type        : conditional move condition (00: Z, 01: ~Z, 10: ~Z&~N, 11: Z|N)
-//      * ex_mem_inst         : latched instruction word in MEM stage
 //      * stall_ex            : hold ID/EX (updating operands from forwarding) and bubble EX/MEM
 //      * ex_mem_result32_src : EX/MEM scalar result select (000: mul32, 001: alu32, 010: cmov, 011: reduction, 100: PC+4)
 //      * ex_mem_result128_src: EX/MEM vector result select (0: mul128, 1: alu128)
@@ -58,7 +61,6 @@
 //      * mem_data_ram_en     : enable data memory access in MEM stage
 //      * mem_store_bar_load  : 0 for store, 1 for load
 //      * mem_load_store_type : access width (00: byte, 01: word, 10: vector)
-//      * mem_wb_inst         : latched instruction word in WB stage
 //      * stall_mem           : stall MEM stage and inject bubble into MEM/WB
 //      * wb_result32_src     : WB scalar result select (0: EX/MEM result, 1: data RAM load)
 //      * wb_result128_src    : WB vector result select (0: EX/MEM result, 1: data RAM load)
@@ -81,13 +83,17 @@ module processor_datapath (
     input wire stall_id,
     input wire flush_if_id,
 
-    input wire [1:0] wb_write_src,
+    input wire [3:0] wb_dest32,
+    input wire [1:0] wb_dest128,
+    input wire [3:0] wb_incr_dest32,
     input wire [1:0] ex_incr_type,
     input wire       wb_incr_en,
     input wire       wb_write32_en,
     input wire       wb_write128_en,
 
-    output reg [31:0] id_ex_inst,
+    output reg [3:0] ex_rs_addr,
+    output reg [3:0] ex_rt_addr,
+    output reg [3:0] ex_rd_addr,
 
     input wire       ex_mac,
     input wire [1:0] ex_alu32_src,
@@ -120,24 +126,21 @@ module processor_datapath (
 
     input wire [1:0] ex_cmov_type,
 
-    output reg  [31:0] ex_mem_inst,
-    input  wire        stall_ex,
-    input  wire [ 2:0] ex_mem_result32_src,
-    input  wire        ex_mem_result128_src,
-    input  wire        ex_arithmetic,
-    output wire        zero,
-    output wire        sign,
+    input  wire       stall_ex,
+    input  wire [2:0] ex_mem_result32_src,
+    input  wire       ex_mem_result128_src,
+    input  wire       ex_arithmetic,
+    output wire       zero,
+    output wire       sign,
 
     input wire       mem_data_ram_en,
     input wire       mem_store_bar_load,
     input wire [1:0] mem_load_store_type,
 
-    output reg  [31:0] mem_wb_inst,
-    input  wire        stall_mem,
-    input  wire        wb_result32_src,
-    input  wire        wb_result128_src
+    input wire stall_mem,
+    input wire wb_result32_src,
+    input wire wb_result128_src
 );
-  localparam [31:0] NOP_INST = 32'hC0000000;
 
   wire [31:0] next_pc;
   wire [31:0] curr_pc;
@@ -213,35 +216,17 @@ module processor_datapath (
   wire [3:0] rt_addr = if_id_inst[19:16];
   wire [3:0] rd_addr = if_id_inst[15:12];
 
-  reg  [3:0] wb_write_addr;
-
-  wire [3:0] wb_rd_addr;
-  wire [3:0] wb_rt_addr;
-  wire [3:0] wb_rs_addr;
-  localparam [1:0] WB_R_TYPE = 2'b00;
-  localparam [1:0] WB_I_TYPE = 2'b01;
-  localparam [1:0] WB_J_TYPE = 2'b10;
-  always @(*) begin
-    case (wb_write_src)
-      WB_R_TYPE: wb_write_addr = wb_rd_addr;
-      WB_I_TYPE: wb_write_addr = wb_rt_addr;
-      WB_J_TYPE: wb_write_addr = 4'd15;
-      default:   wb_write_addr = 4'd0;
-    endcase
-  end
-
-  wire [3:0] incr_addr = wb_rs_addr;
   register_file16x32 rf32 (
       .clk       (clk),
       .rst       (rst),
       .rs_addr   (rs_addr),
       .rt_addr   (rt_addr),
       .rd_addr   (rd_addr),
-      .write_addr(wb_write_addr),
+      .write_addr(wb_dest32),
       .write_en  (wb_write32_en),
       .write_data(wb_result32),
       .incr_data (mem_wb_incr),
-      .incr_addr (incr_addr),
+      .incr_addr (wb_incr_dest32),
       .incr_en   (wb_incr_en),
       .rs_data   (rs_data),
       .rt_data   (rt_data),
@@ -259,7 +244,7 @@ module processor_datapath (
       .vs_addr   (vs_addr),
       .vt_addr   (vt_addr),
       .vd_addr   (vd_addr),
-      .write_addr(wb_write_addr[1:0]),
+      .write_addr(wb_dest128),
       .write_en  (wb_write128_en),
       .write_data(wb_result128),
       .vs_data   (vs_data),
@@ -274,6 +259,7 @@ module processor_datapath (
       .result(if_id_se_imm)
   );
 
+  reg [  4:0] id_ex_shamt;
   reg [ 31:0] id_ex_pc_plus_4;
   reg [ 31:0] id_ex_ze_imm;
   reg [ 31:0] id_ex_imm;
@@ -293,7 +279,10 @@ module processor_datapath (
 
   always @(posedge clk or posedge rst) begin
     if (rst || (!stall_ex && (stall_id))) begin
-      id_ex_inst      <= NOP_INST;
+      ex_rs_addr      <= 4'd0;
+      ex_rt_addr      <= 4'd0;
+      ex_rd_addr      <= 4'd0;
+      id_ex_shamt     <= 5'd0;
       id_ex_pc_plus_4 <= 32'd0;
       id_ex_ze_imm    <= 32'd0;
       id_ex_imm       <= 32'd0;
@@ -304,7 +293,10 @@ module processor_datapath (
       id_ex_vt        <= 128'd0;
       id_ex_vd        <= 128'd0;
     end else if (stall_ex) begin
-      id_ex_inst      <= id_ex_inst;
+      ex_rs_addr      <= ex_rs_addr;
+      ex_rt_addr      <= ex_rt_addr;
+      ex_rd_addr      <= ex_rd_addr;
+      id_ex_shamt     <= id_ex_shamt;
       id_ex_pc_plus_4 <= id_ex_pc_plus_4;
       id_ex_ze_imm    <= id_ex_ze_imm;
       id_ex_imm       <= id_ex_imm;
@@ -315,7 +307,10 @@ module processor_datapath (
       id_ex_vt        <= ex_vt;
       id_ex_vd        <= ex_vd;
     end else begin
-      id_ex_inst      <= if_id_inst;
+      ex_rs_addr      <= rs_addr;
+      ex_rt_addr      <= rt_addr;
+      ex_rd_addr      <= rd_addr;
+      id_ex_shamt     <= if_id_inst[11:7];
       id_ex_pc_plus_4 <= if_id_pc_plus_4;
       id_ex_ze_imm    <= if_id_ze_imm;
       id_ex_imm       <= if_id_se_imm;
@@ -450,7 +445,6 @@ module processor_datapath (
     endcase
   end
 
-  wire [ 4:0] id_ex_shamt = id_ex_inst[11:7];
   wire [31:0] alu32_result;
   wire        zero_flag;
   wire        sign_flag;
@@ -549,8 +543,7 @@ module processor_datapath (
   localparam       EX_MUL_RESULT128 = 1'b0;
   localparam       EX_ALU_RESULT128 = 1'b1;
   always @(posedge clk or posedge rst) begin
-    if (rst || stall_ex) begin
-      ex_mem_inst      <= NOP_INST;
+    if (rst || (!stall_mem && stall_ex)) begin
       ex_mem_result32  <= 32'd0;
       ex_mem_result128 <= 128'd0;
       ex_mem_data32    <= 32'd0;
@@ -560,8 +553,15 @@ module processor_datapath (
         ex_mem_zero_reg <= 1'b0;
         ex_mem_sign_reg <= 1'b0;
       end
+    end else if (stall_mem) begin
+      ex_mem_result32  <= ex_mem_result32;
+      ex_mem_result128 <= ex_mem_result128;
+      ex_mem_data32    <= ex_mem_data32;
+      ex_mem_data128   <= ex_mem_data128;
+      ex_mem_incr      <= ex_mem_incr;
+      ex_mem_zero_reg  <= ex_mem_zero_reg;
+      ex_mem_sign_reg  <= ex_mem_sign_reg;
     end else begin
-      ex_mem_inst <= id_ex_inst;
       case (ex_mem_result32_src)
         EX_MUL_RESULT32:  ex_mem_result32 <= mul32_result;
         EX_ALU_RESULT32:  ex_mem_result32 <= alu32_result;
@@ -611,12 +611,10 @@ module processor_datapath (
   reg [127:0] mem_wb_alu_result128;
   always @(posedge clk or posedge rst) begin
     if (rst || stall_mem) begin
-      mem_wb_inst          <= NOP_INST;
       mem_wb_alu_result32  <= 32'd0;
       mem_wb_alu_result128 <= 128'd0;
       mem_wb_incr          <= 32'd0;
     end else begin
-      mem_wb_inst          <= ex_mem_inst;
       mem_wb_alu_result32  <= ex_mem_result32;
       mem_wb_alu_result128 <= ex_mem_result128;
       mem_wb_incr          <= ex_mem_incr;
@@ -635,8 +633,4 @@ module processor_datapath (
       default: wb_result128 = 128'd0;
     endcase
   end
-
-  assign wb_rs_addr = mem_wb_inst[23:20];
-  assign wb_rt_addr = mem_wb_inst[19:16];
-  assign wb_rd_addr = mem_wb_inst[15:12];
 endmodule

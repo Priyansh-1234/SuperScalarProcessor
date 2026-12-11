@@ -1,5 +1,5 @@
 // Top-level pipelined processor module
-// Connects the 5-stage processor_datapath, combinational per-stage
+// Connects the 5-stage processor_datapath, pipelined single-decode
 // processor_controlpath, and hazard_unit, with a 2-FF reset synchronizer.
 //
 // @params:
@@ -45,8 +45,6 @@ module processor (
   wire        wb_write32_en;
   wire        wb_write128_en;
 
-  wire [31:0] id_ex_inst;
-
   wire        ex_mac;
   wire [ 1:0] ex_alu32_src;
   wire        ex_alu128_src;
@@ -78,7 +76,6 @@ module processor (
 
   wire [ 1:0] ex_cmov_type;
 
-  wire [31:0] ex_mem_inst;
   wire        stall_ex;
   wire [ 2:0] ex_mem_result32_src;
   wire        ex_mem_result128_src;
@@ -90,7 +87,6 @@ module processor (
   wire        mem_store_bar_load;
   wire [ 1:0] mem_load_store_type;
 
-  wire [31:0] mem_wb_inst;
   wire        stall_mem;
   wire        wb_result32_src;
   wire        wb_result128_src;
@@ -125,9 +121,9 @@ module processor (
   wire [ 3:0] wb_incr_dest32;
 
   wire [ 3:0] id_rs_addr = if_id_inst[23:20];
-  wire [ 3:0] ex_rs_addr = id_ex_inst[23:20];
-  wire [ 3:0] ex_rt_addr = id_ex_inst[19:16];
-  wire [ 3:0] ex_rd_addr = id_ex_inst[15:12];
+  wire [ 3:0] ex_rs_addr;
+  wire [ 3:0] ex_rt_addr;
+  wire [ 3:0] ex_rd_addr;
   processor_datapath datapath (
       .clk                 (clk),
       .rst                 (sys_rst),
@@ -142,12 +138,16 @@ module processor (
       .stall_if            (stall_if),
       .stall_id            (stall_id),
       .flush_if_id         (flush_if_id),
-      .wb_write_src        (wb_write_src),
+      .wb_dest32           (wb_dest32),
+      .wb_dest128          (wb_dest128),
+      .wb_incr_dest32      (wb_incr_dest32),
       .ex_incr_type        (ex_incr_type),
       .wb_incr_en          (wb_incr_en),
       .wb_write32_en       (wb_write32_en),
       .wb_write128_en      (wb_write128_en),
-      .id_ex_inst          (id_ex_inst),
+      .ex_rs_addr          (ex_rs_addr),
+      .ex_rt_addr          (ex_rt_addr),
+      .ex_rd_addr          (ex_rd_addr),
       .ex_mac              (ex_mac),
       .ex_alu32_src        (ex_alu32_src),
       .ex_alu128_src       (ex_alu128_src),
@@ -172,7 +172,6 @@ module processor (
       .ex_reduction        (ex_reduction),
       .ex_splat_src        (ex_splat_src),
       .ex_cmov_type        (ex_cmov_type),
-      .ex_mem_inst         (ex_mem_inst),
       .stall_ex            (stall_ex),
       .ex_mem_result32_src (ex_mem_result32_src),
       .ex_mem_result128_src(ex_mem_result128_src),
@@ -182,17 +181,18 @@ module processor (
       .mem_data_ram_en     (mem_data_ram_en),
       .mem_store_bar_load  (mem_store_bar_load),
       .mem_load_store_type (mem_load_store_type),
-      .mem_wb_inst         (mem_wb_inst),
       .stall_mem           (stall_mem),
       .wb_result32_src     (wb_result32_src),
       .wb_result128_src    (wb_result128_src)
   );
 
   processor_controlpath controlpath (
-      .if_id_inst          (if_id_inst),
-      .id_ex_inst          (id_ex_inst),
-      .ex_mem_inst         (ex_mem_inst),
-      .mem_wb_inst         (mem_wb_inst),
+      .clk                 (clk),
+      .rst                 (sys_rst),
+      .id_inst             (if_id_inst),
+      .stall_id            (stall_id),
+      .stall_ex            (stall_ex),
+      .stall_mem           (stall_mem),
       .id_decj             (id_decj),
       .id_branch           (id_branch),
       .id_br_type          (id_br_type),
