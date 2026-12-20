@@ -9,7 +9,7 @@
 //      * rst                 : asynchronous active-high reset
 //      * pc_en               : enable PC update
 //      * if_id_inst          : instruction word in ID stage (from IF/ID ROM)
-//      * redirect_taken      : 1 when ID-stage branch/jump redirects PC from curr_pc + 4
+//      * branch_mispredicted : 1 when ID detects a branch/jump misprediction and must redirect PC
 //      * id_rs_src           : ID-stage rs forwarding mux select (00: RF w/ WB bypass, 01: EX/MEM, 11: EX/MEM incr)
 //      * id_decj             : 1 if ID instruction is decj
 //      * id_branch           : 1 if ID instruction is a conditional branch (bz..bl)
@@ -73,7 +73,7 @@ module processor_datapath (
     input wire pc_en,
 
     output wire [31:0] if_id_inst,
-    output wire        redirect_taken,
+    output wire        branch_mispredicted,
     input  wire [ 1:0] id_rs_src,
     input  wire        id_decj,
     input  wire        id_branch,
@@ -196,36 +196,78 @@ module processor_datapath (
     endcase
   end
 
+  wire [31:0] if_id_pc;
   wire [31:0] if_id_pc_plus_4;
+  wire        if_pred_taken;
+  wire [31:0] if_pred_target;
+  wire [ 9:0] if_gshare_index;
+  wire        if_id_pred_taken;
+  wire [31:0] if_id_pred_target;
+  wire [ 9:0] if_id_gshare_index;
+  wire        actual_taken;
+  wire [31:0] actual_target;
+
   wire [15:0] id_imm = if_id_inst[15:0];
   wire [23:0] id_jta = if_id_inst[23:0];
 
+  wire        id_is_cond_br = id_branch || id_decj;
+  wire        id_is_uncond_jmp = (id_pc_src == 2'b01) || (id_pc_src == 2'b10);
+
+  branch_predictor bp (
+      .clk                (clk),
+      .rst                (rst),
+      .if_pc              (curr_pc),
+      .update_pht         (id_is_cond_br && !stall_id),
+      .update_direction   (actual_taken),
+      .update_gshare_index(if_id_gshare_index),
+      .update_btb         (actual_taken && !stall_id),
+      .update_is_uncond   (id_is_uncond_jmp),
+      .update_pc          (if_id_pc),
+      .update_target      (actual_target),
+      .pred_taken         (if_pred_taken),
+      .pred_target        (if_pred_target),
+      .gshare_index       (if_gshare_index)
+  );
+
   next_addr na (
-      .curr_pc        (curr_pc),
-      .if_id_pc_plus_4(if_id_pc_plus_4),
-      .decj           (id_decj),
-      .branch         (id_branch),
-      .imm            (id_imm),
-      .jta            (id_jta),
-      .rs             (id_rs),
-      .rs_neq1(id_rs_neq1),
-      .br_type        (id_br_type),
-      .pc_src         (id_pc_src),
-      .zero           (zero),
-      .sign           (sign),
-      .next_pc        (next_pc),
-      .redirect_taken (redirect_taken)
+      .curr_pc            (curr_pc),
+      .if_id_pc_plus_4    (if_id_pc_plus_4),
+      .decj               (id_decj),
+      .branch             (id_branch),
+      .imm                (id_imm),
+      .jta                (id_jta),
+      .rs                 (id_rs),
+      .rs_neq1            (id_rs_neq1),
+      .br_type            (id_br_type),
+      .pc_src             (id_pc_src),
+      .zero               (zero),
+      .sign               (sign),
+      .if_pred_taken      (if_pred_taken),
+      .if_pred_target     (if_pred_target),
+      .id_pred_taken      (if_id_pred_taken),
+      .id_pred_target     (if_id_pred_target),
+      .actual_taken       (actual_taken),
+      .actual_target      (actual_target),
+      .next_pc            (next_pc),
+      .branch_mispredicted(branch_mispredicted)
   );
 
   instruction_memory inst_mem (
-      .clk            (clk),
-      .rst            (rst),
-      .stall_if       (stall_if),
-      .stall_id       (stall_id),
-      .flush_if_id    (flush_if_id),
-      .inst_addr      (curr_pc),
-      .id_instruction (if_id_inst),
-      .if_id_pc_plus_4(if_id_pc_plus_4)
+      .clk               (clk),
+      .rst               (rst),
+      .stall_if          (stall_if),
+      .stall_id          (stall_id),
+      .flush_if_id       (flush_if_id),
+      .inst_addr         (curr_pc),
+      .if_pred_taken     (if_pred_taken),
+      .if_pred_target    (if_pred_target),
+      .if_gshare_index   (if_gshare_index),
+      .id_instruction    (if_id_inst),
+      .if_id_pc          (if_id_pc),
+      .if_id_pc_plus_4   (if_id_pc_plus_4),
+      .if_id_pred_taken  (if_id_pred_taken),
+      .if_id_pred_target (if_id_pred_target),
+      .if_id_gshare_index(if_id_gshare_index)
   );
 
   wire [3:0] rs_addr = if_id_inst[23:20];

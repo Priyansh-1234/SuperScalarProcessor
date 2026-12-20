@@ -8,7 +8,7 @@
 // @params:
 //      * clk            : system clock (latches sticky halt_reg)
 //      * rst            : asynchronous active-high reset
-//      * redirect_taken : 1 when ID-stage branch/jump redirects PC
+//      * branch_mispredicted : 1 when ID-stage branch/jump mispredicts and redirects PC
 //      * mul32_done     : 1 when 32-bit Booth multiplier finishes
 //      * mul128_done    : 1 when 128-bit vector multiplier finishes
 //      * id_rs_addr     : scalar rs register index in ID stage
@@ -66,7 +66,7 @@ module hazard_unit (
     input wire clk,
     input wire rst,
 
-    input wire       redirect_taken,
+    input wire       branch_mispredicted,
     input wire       mul32_done,
     input wire       mul128_done,
     input wire [3:0] id_rs_addr,
@@ -275,5 +275,5 @@ module hazard_unit (
   assign stall_id    = stall_ex || id_ctrl_stall || ex_is_halt;
   assign stall_if    = stall_id || id_is_halt;
   assign pc_en       = ~stall_if;
-  assign flush_if_id = (redirect_taken || id_is_halt) && !stall_id;
+  assign flush_if_id = (branch_mispredicted || id_is_halt) && !stall_id;
 endmodule
