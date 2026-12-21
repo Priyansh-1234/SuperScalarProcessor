@@ -50,6 +50,7 @@ module branch_predictor_tb;
                  label, pc, pred_taken, pred_target, exp_taken, exp_target);
         errors = errors + 1;
       end
+      if_pc = 32'hFFFF_FFFC;
     end
   endtask
 
@@ -63,6 +64,7 @@ module branch_predictor_tb;
     input [31:0] tgt;
     begin
       @(negedge clk);
+      if_pc               = 32'hFFFF_FFFC;
       update_pht          = pht_en;
       update_btb          = btb_en;
       update_is_uncond    = is_uncond;
@@ -96,6 +98,18 @@ module branch_predictor_tb;
                  uut.bht.lru_cnt[2][set_idx], uut.bht.lru_cnt[3][set_idx]);
         errors = errors + 1;
       end
+    end
+  endtask
+
+  task do_lookup_touch;
+    input [31:0] pc;
+    begin
+      @(negedge clk);
+      update_pht = 1'b0;
+      update_btb = 1'b0;
+      if_pc      = pc;
+      @(posedge clk);
+      #1;
     end
   endtask
 
@@ -230,6 +244,63 @@ module branch_predictor_tb;
 
     // 6. Verify 0x0000_00C0 prediction did not corrupt an unrelated PC in another set
     check_pred(32'h0000_00C4, 1'b0, 32'd0, "unrel_miss");
+
+    // 7. Lookup-hit LRU touch (no update_btb!) + simultaneous lookup/update tests
+    rst = 1'b1; @(posedge clk); #1; rst = 1'b0;
+    // Fill set 16 (0x40 >> 2) with A(way0), B(way1), C(way2), D(way3)
+    do_update(1'b0, 1'b1, 1'b1, 1'b1, 10'd0, 32'h0000_0040, 32'h0000_0100);
+    do_update(1'b0, 1'b1, 1'b1, 1'b1, 10'd0, 32'h0000_0140, 32'h0000_0200);
+    do_update(1'b0, 1'b1, 1'b1, 1'b1, 10'd0, 32'h0000_0240, 32'h0000_0300);
+    do_update(1'b0, 1'b1, 1'b1, 1'b1, 10'd0, 32'h0000_0340, 32'h0000_0400);
+    // Ages: A=3 (LRU), B=2, C=1, D=0 (MRU). Touch A via lookup only.
+    do_lookup_touch(32'h0000_0040);
+    check_lru_perm(6'd16, "if_touch_A_perm");
+    if (uut.bht.lru_cnt[0][16] !== 2'd0 || uut.bht.lru_cnt[1][16] !== 2'd3) begin
+      $display("FAIL [if_touch_A_ages]: got A=%0d B=%0d exp A=0 B=3",
+               uut.bht.lru_cnt[0][16], uut.bht.lru_cnt[1][16]);
+      errors = errors + 1;
+    end
+    // Allocate E -> must evict B (way 1), preserving A
+    do_update(1'b0, 1'b1, 1'b1, 1'b1, 10'd0, 32'h0000_0440, 32'h0000_0500);
+    check_lru_perm(6'd16, "if_touch_evict_perm");
+    check_pred(32'h0000_0140, 1'b0, 32'd0,         "if_touch_evict_B");
+    check_pred(32'h0000_0040, 1'b1, 32'h0000_0100, "if_touch_keep_A");
+
+    // 7b. Simultaneous lookup hit (set 16, A) + update (set 20, X): both apply
+    do_lookup_touch(32'h0000_0440); // Ensure A age > 0 (E -> MRU)
+    @(negedge clk);
+    if_pc            = 32'h0000_0040; // set 16 (A)
+    update_btb       = 1'b1;
+    update_is_uncond = 1'b1;
+    update_pc        = 32'h0000_0050; // set 20 (X)
+    update_target    = 32'h0000_7770;
+    @(posedge clk);
+    #1;
+    update_btb = 1'b0;
+    check_lru_perm(6'd16, "sim_diff_s16");
+    check_lru_perm(6'd20, "sim_diff_s20");
+    if (uut.bht.lru_cnt[0][16] !== 2'd0) begin
+      $display("FAIL [sim_diff_A_mru]: got %0d exp 0", uut.bht.lru_cnt[0][16]);
+      errors = errors + 1;
+    end
+    check_pred(32'h0000_0050, 1'b1, 32'h0000_7770, "sim_diff_X_hit");
+
+    // 7c. Simultaneous lookup hit (set 16, E) + update (set 16, D): update wins
+    @(negedge clk);
+    if_pc            = 32'h0000_0440; // set 16 (E)
+    update_btb       = 1'b1;
+    update_is_uncond = 1'b1;
+    update_pc        = 32'h0000_0340; // set 16 (D)
+    update_target    = 32'h0000_0404;
+    @(posedge clk);
+    #1;
+    update_btb = 1'b0;
+    check_lru_perm(6'd16, "sim_same_s16");
+    if (uut.bht.lru_cnt[3][16] !== 2'd0) begin
+      $display("FAIL [sim_same_D_mru]: got %0d exp 0", uut.bht.lru_cnt[3][16]);
+      errors = errors + 1;
+    end
+    check_pred(32'h0000_0340, 1'b1, 32'h0000_0404, "sim_same_D_tgt");
 
     if (errors == 0) begin
       $display("-- branch_predictor_tb: ALL TESTS PASSED --");

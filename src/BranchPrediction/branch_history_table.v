@@ -3,6 +3,10 @@
 // Each entry stores valid, is_uncond (1 for j/jal/jr, 0 for conditional),
 // 24-bit tag (pc[31:8]), 30-bit word-aligned target address (target[31:2]),
 // and a 2-bit LRU age counter (0 = MRU, 3 = LRU).
+// Only valid and lru_cnt carry async reset; tags, is_uncond, and target do not,
+// reducing reset fanout on FPGA. LRU ages update on both update/allocation and
+// IF lookup hits (with update winning on same-set collisions to preserve the
+// {0..3} LRU permutation invariant).
 //
 // @params:
 //      * clk           : system clock
@@ -18,7 +22,6 @@
 
 module branch_history_table #(
     parameter ADDR_BITS   = 32,
-    parameter NUM_SETS    = 64,
     parameter SET_BITS    = 6,
     parameter OFFSET_BITS = 2
 ) (
@@ -34,6 +37,7 @@ module branch_history_table #(
     input wire [ADDR_BITS-1:0] upd_target,
     input wire                 upd_is_uncond
 );
+  localparam NUM_SETS = (1 << SET_BITS);
   localparam TAG_BITS = ADDR_BITS - SET_BITS - OFFSET_BITS;
   localparam TARGET_BITS = ADDR_BITS - OFFSET_BITS;
 
@@ -64,30 +68,39 @@ module branch_history_table #(
 
   reg                   hit_is_uncond;
   reg [TARGET_BITS-1:0] hit_target_word;
+  reg [            1:0] if_hit_way;
   always @(*) begin
     casez (if_way_hit)
       4'b???1: begin
         hit_is_uncond   = is_uncond[0][if_index];
         hit_target_word = target[0][if_index];
+        if_hit_way      = 2'd0;
       end
       4'b??10: begin
         hit_is_uncond   = is_uncond[1][if_index];
         hit_target_word = target[1][if_index];
+        if_hit_way      = 2'd1;
       end
       4'b?100: begin
         hit_is_uncond   = is_uncond[2][if_index];
         hit_target_word = target[2][if_index];
+        if_hit_way      = 2'd2;
       end
       4'b1000: begin
         hit_is_uncond   = is_uncond[3][if_index];
         hit_target_word = target[3][if_index];
+        if_hit_way      = 2'd3;
       end
       default: begin
         hit_is_uncond   = 1'b0;
         hit_target_word = {TARGET_BITS{1'b0}};
+        if_hit_way      = 2'd0;
       end
     endcase
   end
+
+  wire [1:0] if_hit_age = lru_cnt[if_hit_way][if_index];
+  wire       if_touch = btb_hit && !(upd_en && (if_index == upd_index));
 
   assign btb_is_uncond = hit_is_uncond;
   assign btb_target    = {hit_target_word, {OFFSET_BITS{1'b0}}};
@@ -111,35 +124,53 @@ module branch_history_table #(
   wire [1:0] touch_way = upd_hit ? upd_hit_way : victim_way;
   wire [1:0] touch_age = upd_hit ? lru_cnt[upd_hit_way][upd_index] : 2'd3;
 
+  // Resettable control storage: valid and true 2-bit LRU age counters
   integer w, s;
   always @(posedge clk or posedge rst) begin
     if (rst) begin
       for (s = 0; s < NUM_SETS; s = s + 1) begin
         for (w = 0; w < 4; w = w + 1) begin
-          valid[w][s]     <= 1'b0;
-          is_uncond[w][s] <= 1'b0;
-          tags[w][s]      <= {TAG_BITS{1'b0}};
-          target[w][s]    <= {TARGET_BITS{1'b0}};
-          lru_cnt[w][s]   <= 2'd3 - w[1:0];  // way0=3 (first fill), way3=0
+          valid[w][s]   <= 1'b0;
+          lru_cnt[w][s] <= 2'd3 - w[1:0];  // way0=3 (first fill), way3=0
         end
       end
-    end else if (upd_en) begin
+    end else begin
+      if (upd_en) begin
+        if (!upd_hit) begin
+          valid[victim_way][upd_index] <= 1'b1;
+        end
+
+        for (w = 0; w < 4; w = w + 1) begin
+          if (w[1:0] == touch_way) begin
+            lru_cnt[w][upd_index] <= 2'd0;
+          end else if (lru_cnt[w][upd_index] < touch_age) begin
+            lru_cnt[w][upd_index] <= lru_cnt[w][upd_index] + 2'd1;
+          end
+        end
+      end
+
+      if (if_touch) begin
+        for (w = 0; w < 4; w = w + 1) begin
+          if (w[1:0] == if_hit_way) begin
+            lru_cnt[w][if_index] <= 2'd0;
+          end else if (lru_cnt[w][if_index] < if_hit_age) begin
+            lru_cnt[w][if_index] <= lru_cnt[w][if_index] + 2'd1;
+          end
+        end
+      end
+    end
+  end
+
+  // Non-reset data storage: is_uncond, tags, and target (always gated by valid)
+  always @(posedge clk) begin
+    if (upd_en) begin
       if (upd_hit) begin
         is_uncond[upd_hit_way][upd_index] <= upd_is_uncond;
         target[upd_hit_way][upd_index]    <= upd_target_word;
       end else begin
-        valid[victim_way][upd_index]     <= 1'b1;
         is_uncond[victim_way][upd_index] <= upd_is_uncond;
         tags[victim_way][upd_index]      <= upd_tag;
         target[victim_way][upd_index]    <= upd_target_word;
-      end
-
-      for (w = 0; w < 4; w = w + 1) begin
-        if (w[1:0] == touch_way) begin
-          lru_cnt[w][upd_index] <= 2'd0;
-        end else if (lru_cnt[w][upd_index] < touch_age) begin
-          lru_cnt[w][upd_index] <= lru_cnt[w][upd_index] + 2'd1;
-        end
       end
     end
   end

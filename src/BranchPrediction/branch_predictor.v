@@ -24,7 +24,6 @@
 module branch_predictor #(
     parameter HISTORY_BITS = 10,
     parameter ADDR_BITS    = 32,
-    parameter NUM_SETS     = 64,
     parameter SET_BITS     = 6,
     parameter OFFSET_BITS  = 2
 ) (
@@ -77,7 +76,6 @@ module branch_predictor #(
   wire [ADDR_BITS-1:0] btb_target;
   branch_history_table #(
       .ADDR_BITS  (ADDR_BITS),
-      .NUM_SETS   (NUM_SETS),
       .SET_BITS   (SET_BITS),
       .OFFSET_BITS(OFFSET_BITS)
   ) bht (
